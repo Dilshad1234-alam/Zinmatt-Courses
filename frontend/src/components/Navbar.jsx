@@ -14,6 +14,7 @@ export default function Navbar({
   onOpenLogin,
   onNavigate,
   currentPath = '/',
+  authUser = null,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -117,10 +118,10 @@ export default function Navbar({
             {/* Login CTA */}
             <button
               type="button"
-              onClick={onOpenLogin}
+              onClick={() => onOpenLogin?.()}
               className="hidden sm:inline-flex items-center justify-center font-body text-sm font-semibold bg-[#ff6100] hover:bg-[#e55700] text-white px-5 py-2 rounded-lg transition-colors cursor-pointer"
             >
-              Login
+              {authUser ? authUser.name?.split(' ')[0] || 'Account' : 'Login'}
             </button>
 
             {/* Mobile Menu Toggle */}
@@ -188,11 +189,11 @@ export default function Navbar({
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                onOpenLogin();
+                onOpenLogin?.();
               }}
               className="sm:hidden w-full font-body text-sm font-semibold bg-[#ff6100] hover:bg-[#e55700] text-white px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
             >
-              Login
+              {authUser ? authUser.name?.split(' ')[0] || 'Account' : 'Login'}
             </button>
           </div>
         )}

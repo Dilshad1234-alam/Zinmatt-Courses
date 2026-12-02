@@ -3,6 +3,7 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
 const paymentRoutes = require('./routes/paymentRoutes');
+const authRoutes = require('./routes/authRoutes');
 
 dotenv.config();
 
@@ -17,6 +18,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/payments', paymentRoutes);
+app.use('/api/auth', authRoutes);
 
 app.use((err, _req, res, _next) => {
   const statusCode = err.statusCode || err.status || 500;

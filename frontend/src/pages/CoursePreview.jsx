@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -10,19 +11,26 @@ import {
   HelpCircle,
   Maximize2,
   Menu,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
   Settings,
+  Volume1,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 
+const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+const VIDEO_QUALITIES = ['Auto', '1080p HD', '720p'];
+
 const formatSeconds = (totalSeconds) => {
-  const hrs = Math.floor(totalSeconds / 3600);
-  const mins = Math.floor((totalSeconds % 3600) / 60);
-  const secs = totalSeconds % 60;
+  const safeTotal = Math.max(0, Math.floor(totalSeconds || 0));
+  const hrs = Math.floor(safeTotal / 3600);
+  const mins = Math.floor((safeTotal % 3600) / 60);
+  const secs = safeTotal % 60;
   return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
 };
 
@@ -156,6 +164,23 @@ export default function CoursePreview({ day, onNavigate }) {
   const [elapsedSec, setElapsedSec] = useState(1);
   const [quizAnswerIdx, setQuizAnswerIdx] = useState(null);
 
+  const [volume, setVolume] = useState(75);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isSeeking, setIsSeeking] = useState(false);
+  const [isAdjustingVolume, setIsAdjustingVolume] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [videoQuality, setVideoQuality] = useState('Auto');
+  const [showSettings, setShowSettings] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isExpandedStage, setIsExpandedStage] = useState(false);
+
+  const playerContainerRef = useRef(null);
+  const videoRef = useRef(null);
+  const timelineRef = useRef(null);
+  const volumeTrackRef = useRef(null);
+  const settingsRef = useRef(null);
+  const lastVolumeRef = useRef(75);
+
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [day.id]);
@@ -165,26 +190,164 @@ export default function CoursePreview({ day, onNavigate }) {
     allLessons.findIndex((item) => item.id === activeLessonId)
   );
   const currentLesson = allLessons[currentIdx] || allLessons[0];
+  const lessonDurationSec = currentLesson?.durationSec || 600;
 
   useEffect(() => {
-    if (!isPlaying || currentLesson?.type !== 'video') return undefined;
+    if (!isPlaying || isSeeking || currentLesson?.type !== 'video') return undefined;
+    const stepMs = Math.max(150, Math.round(1000 / playbackSpeed));
     const timer = window.setInterval(() => {
       setElapsedSec((prev) => {
-        if (prev >= (currentLesson.durationSec || 600)) {
+        if (prev >= lessonDurationSec) {
           setIsPlaying(false);
           return prev;
         }
         return prev + 1;
       });
-    }, 1000);
+    }, stepMs);
     return () => window.clearInterval(timer);
-  }, [isPlaying, currentLesson]);
+  }, [isPlaying, isSeeking, currentLesson, lessonDurationSec, playbackSpeed]);
+
+  // Sync HTML5 video element if present
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+    videoEl.volume = Math.min(1, Math.max(0, volume / 100));
+    videoEl.muted = isMuted || volume === 0;
+    videoEl.playbackRate = playbackSpeed;
+  }, [volume, isMuted, playbackSpeed, currentLesson]);
+
+  const updateSeekFromClientX = useCallback(
+    (clientX) => {
+      const el = timelineRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const nextSec = Math.round(ratio * lessonDurationSec);
+      setElapsedSec(nextSec);
+      if (videoRef.current) {
+        videoRef.current.currentTime = nextSec;
+      }
+    },
+    [lessonDurationSec]
+  );
+
+  const updateVolumeFromClientX = useCallback((clientX) => {
+    const el = volumeTrackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const nextVol = Math.round(ratio * 100);
+    setVolume(nextVol);
+    if (nextVol > 0) {
+      lastVolumeRef.current = nextVol;
+      setIsMuted(false);
+    } else {
+      setIsMuted(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isSeeking) return undefined;
+    const handleMove = (e) => updateSeekFromClientX(e.clientX);
+    const handleUp = () => setIsSeeking(false);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [isSeeking, updateSeekFromClientX]);
+
+  useEffect(() => {
+    if (!isAdjustingVolume) return undefined;
+    const handleMove = (e) => updateVolumeFromClientX(e.clientX);
+    const handleUp = () => setIsAdjustingVolume(false);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  }, [isAdjustingVolume, updateVolumeFromClientX]);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (!active) setIsExpandedStage(false);
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowSettings(false);
+        setIsExpandedStage(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showSettings) return undefined;
+    const handleOutside = (e) => {
+      if (settingsRef.current && !settingsRef.current.contains(e.target)) {
+        setShowSettings(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [showSettings]);
+
+  const toggleMute = () => {
+    if (isMuted || volume === 0) {
+      const restored = lastVolumeRef.current > 0 ? lastVolumeRef.current : 75;
+      setVolume(restored);
+      setIsMuted(false);
+    } else {
+      lastVolumeRef.current = volume;
+      setIsMuted(true);
+    }
+  };
+
+  const handleToggleFullscreen = async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen?.().catch(() => {});
+      setIsFullscreen(false);
+      setIsExpandedStage(false);
+      return;
+    }
+    if (isExpandedStage) {
+      setIsExpandedStage(false);
+      return;
+    }
+    const target = playerContainerRef.current;
+    if (target?.requestFullscreen) {
+      try {
+        await target.requestFullscreen();
+        setIsFullscreen(true);
+        return;
+      } catch {
+        // Fallback below when browser fullscreen is restricted
+      }
+    }
+    setIsExpandedStage(true);
+  };
 
   const selectLesson = (lesson) => {
     setActiveLessonId(lesson.id);
     setElapsedSec(1);
     setIsPlaying(false);
     setQuizAnswerIdx(null);
+    setShowSettings(false);
   };
 
   const handlePrev = () => {
@@ -208,10 +371,12 @@ export default function CoursePreview({ day, onNavigate }) {
     setOpenModules((prev) => ({ ...prev, [modId]: !prev[modId] }));
   };
 
-  const progressPct =
-    currentLesson?.durationSec > 0
-      ? Math.min(100, Math.round((elapsedSec / currentLesson.durationSec) * 100))
+  const exactProgressPct =
+    lessonDurationSec > 0
+      ? Math.min(100, Math.max(0, (elapsedSec / lessonDurationSec) * 100))
       : 0;
+  const effectiveVolume = isMuted ? 0 : volume;
+  const isStageFullscreen = isFullscreen || isExpandedStage;
 
   return (
     <main className="flex-1 bg-[#ffffff] flex flex-col">
@@ -395,44 +560,55 @@ export default function CoursePreview({ day, onNavigate }) {
                 )}
               </div>
             ) : (
-              <div className="relative w-full h-[380px] sm:h-[540px] lg:h-[660px] xl:h-[740px] overflow-hidden bg-[#111111] border border-[#2e2e2e] flex flex-col justify-between select-none">
-                {/* Inner 16:9 Presentation Frame (matches clean slide + mentor framing) */}
-                <div className="absolute inset-0 mx-auto max-w-[94%] bg-[#000000] overflow-hidden flex items-center">
-                  {/* Subtle Brand Grid Backdrop */}
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 opacity-20"
-                    style={{
-                      backgroundImage:
-                        'radial-gradient(circle at 22% 35%, rgba(255,97,0,0.45), transparent 55%), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(0deg, rgba(255,255,255,0.06) 1px, transparent 1px)',
-                      backgroundSize: '100% 100%, 40px 40px, 40px 40px',
-                    }}
+              <div
+                ref={playerContainerRef}
+                className={`${
+                  isExpandedStage && !isFullscreen
+                    ? 'fixed inset-0 z-50 w-screen h-screen'
+                    : isFullscreen
+                      ? 'relative w-full h-full'
+                      : 'relative w-full h-[380px] sm:h-[540px] lg:h-[660px] xl:h-[740px]'
+                } overflow-hidden bg-[#111111] border border-[#2e2e2e] flex flex-col justify-between select-none`}
+              >
+                {/* Hidden/Optional Video Element Synced with Controls if videoUrl exists */}
+                {currentLesson.videoUrl && (
+                  <video
+                    ref={videoRef}
+                    src={currentLesson.videoUrl}
+                    className="hidden"
+                    playsInline
+                  />
+                )}
+
+                {/* Full-Stage Background Cover Image */}
+                <div className="absolute inset-0 bg-[#000000] overflow-hidden flex items-center">
+                  <img
+                    src={day.coverImage}
+                    alt={day.title}
+                    className="absolute inset-0 w-full h-full object-cover object-top"
                   />
 
-                  {/* Left Lecture Slide Typography */}
-                  <div className="relative z-10 flex-1 pl-6 sm:pl-12 lg:pl-16 pr-4 py-6 max-w-2xl">
-                    <div className="inline-flex items-center gap-2 font-body text-[11px] font-bold uppercase tracking-wider text-[#ff6100] bg-[#ff6100]/15 border border-[#ff6100]/30 px-3 py-1 rounded-full">
+                  {/* Smooth Dark Readability Overlay */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-r from-[#000000]/85 via-[#000000]/65 to-[#000000]/30"
+                  />
+
+                  {/* Intro Content Overlay */}
+                  <div className="relative z-10 max-w-2xl p-6 sm:p-10">
+                    <div className="inline-flex items-center gap-2 font-body text-[11px] font-bold uppercase tracking-wider text-[#ffffff] bg-[#ff6100] px-3 py-1 rounded-full">
                       <span>{day.dayLabel}</span>
                       <span>&bull;</span>
-                      <span>Zinmatt Session</span>
+                      <span>ZINMATT SESSION</span>
                     </div>
 
                     <h2 className="font-heading font-bold text-xl sm:text-3xl lg:text-4xl text-[#ffffff] mt-4 leading-tight">
                       {currentLesson.title}
                     </h2>
 
-                    <p className="hidden sm:block font-body text-xs sm:text-sm text-[#e5e5e5]/85 mt-3 max-w-lg leading-relaxed line-clamp-2">
+                    <p className="hidden sm:block font-body text-xs sm:text-sm text-[#ffffff]/90 mt-3 max-w-lg leading-relaxed line-clamp-2">
                       {currentLesson.summary}
                     </p>
-                  </div>
-
-                  {/* Right Uncropped Mentor Visual */}
-                  <div className="relative z-10 h-full flex items-center justify-end pr-4 sm:pr-8 lg:pr-12 pt-4 pb-10 shrink-0">
-                    <img
-                      src={day.coverImage}
-                      alt={day.title}
-                      className="h-full max-h-[540px] w-auto object-contain rounded-lg border border-[#ffffff]/15 shadow-2xl opacity-90"
-                    />
                   </div>
                 </div>
 
@@ -443,7 +619,13 @@ export default function CoursePreview({ day, onNavigate }) {
                 <div className="relative z-20 flex items-center justify-center gap-16 sm:gap-28 lg:gap-44 px-4">
                   <button
                     type="button"
-                    onClick={() => setElapsedSec((prev) => Math.max(0, prev - 10))}
+                    onClick={() =>
+                      setElapsedSec((prev) => {
+                        const next = Math.max(0, prev - 10);
+                        if (videoRef.current) videoRef.current.currentTime = next;
+                        return next;
+                      })
+                    }
                     aria-label="Rewind 10 seconds"
                     className="relative w-11 h-11 rounded-full bg-[#000000]/55 hover:bg-[#ff6100] text-[#ffffff] flex items-center justify-center cursor-pointer transition-colors"
                   >
@@ -463,9 +645,11 @@ export default function CoursePreview({ day, onNavigate }) {
                   <button
                     type="button"
                     onClick={() =>
-                      setElapsedSec((prev) =>
-                        Math.min(currentLesson.durationSec || 600, prev + 10)
-                      )
+                      setElapsedSec((prev) => {
+                        const next = Math.min(lessonDurationSec, prev + 10);
+                        if (videoRef.current) videoRef.current.currentTime = next;
+                        return next;
+                      })
                     }
                     aria-label="Forward 10 seconds"
                     className="relative w-11 h-11 rounded-full bg-[#000000]/55 hover:bg-[#ff6100] text-[#ffffff] flex items-center justify-center cursor-pointer transition-colors"
@@ -475,33 +659,217 @@ export default function CoursePreview({ day, onNavigate }) {
                   </button>
                 </div>
 
-                {/* Bottom Player Control Bar (Matches Reference Bar Layout in Strict Palette) */}
-                <div className="relative z-20 bg-[#000000]/80 border-t border-[#ffffff]/15 px-3 sm:px-4 pt-1.5 pb-2">
+                {/* Bottom Player Control Bar */}
+                <div className="relative z-30 bg-[#000000]/85 border-t border-[#ffffff]/15 px-3 sm:px-4 pt-1 pb-2.5">
+                  {/* Smooth Seekable Timeline (Click & Pointer Drag) */}
                   <div
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                      setElapsedSec(Math.round(ratio * (currentLesson.durationSec || 600)));
+                    ref={timelineRef}
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Seek video timeline"
+                    aria-valuemin={0}
+                    aria-valuemax={lessonDurationSec}
+                    aria-valuenow={elapsedSec}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      setIsSeeking(true);
+                      updateSeekFromClientX(e.clientX);
                     }}
-                    className="w-full h-1 bg-[#ffffff]/25 rounded-full overflow-hidden mb-2 cursor-pointer"
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        setElapsedSec((prev) => Math.min(lessonDurationSec, prev + 5));
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        setElapsedSec((prev) => Math.max(0, prev - 5));
+                      }
+                    }}
+                    className="group relative w-full py-2 cursor-pointer touch-none"
                   >
-                    <div
-                      className="h-full bg-[#ff6100] transition-all duration-300"
-                      style={{ width: `${progressPct}%` }}
-                    />
+                    <div className="relative w-full h-1.5 group-hover:h-2 bg-[#ffffff]/25 rounded-full transition-[height] duration-150">
+                      <div
+                        className={`h-full bg-[#ff6100] rounded-full ${
+                          isSeeking ? '' : 'transition-[width] duration-150'
+                        }`}
+                        style={{ width: `${exactProgressPct}%` }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[#ffffff] border-2 border-[#ff6100] shadow-md transition-transform duration-150 ${
+                          isSeeking ? 'scale-125' : 'scale-95 group-hover:scale-125'
+                        }`}
+                        style={{ left: `${exactProgressPct}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-4 text-xs font-body text-[#ffffff]">
-                    <span className="font-mono tracking-tight">
-                      {formatSeconds(elapsedSec)} / {formatSeconds(currentLesson.durationSec || 600)}
-                    </span>
 
-                    <div className="flex items-center gap-3 text-[#ffffff]/90">
-                      <Volume2 className="w-4 h-4 shrink-0" />
-                      <div className="hidden sm:flex items-center w-14 h-1 bg-[#ffffff]/30 rounded-full overflow-hidden">
-                        <div className="w-3/4 h-full bg-[#ff6100]" />
+                  {/* Controls Row */}
+                  <div className="flex items-center justify-between gap-4 text-xs font-body text-[#ffffff] pt-0.5">
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setIsPlaying((prev) => !prev)}
+                        aria-label={isPlaying ? 'Pause' : 'Play'}
+                        className="text-[#ffffff] hover:text-[#ff6100] transition-colors cursor-pointer"
+                      >
+                        {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                      </button>
+
+                      <span className="font-mono tracking-tight text-[11px] sm:text-xs">
+                        {formatSeconds(elapsedSec)} / {formatSeconds(lessonDurationSec)}
+                      </span>
+                    </div>
+
+                    <div className="relative flex items-center gap-3 text-[#ffffff]/90">
+                      {/* Volume Control (Mute Toggle + Smooth Draggable Slider) */}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={toggleMute}
+                          aria-label={effectiveVolume === 0 ? 'Unmute audio' : 'Mute audio'}
+                          title={effectiveVolume === 0 ? 'Unmute' : `Mute (${effectiveVolume}%)`}
+                          className="text-[#ffffff] hover:text-[#ff6100] transition-colors cursor-pointer shrink-0"
+                        >
+                          {effectiveVolume === 0 ? (
+                            <VolumeX className="w-4 h-4 text-[#ff6100]" />
+                          ) : effectiveVolume <= 50 ? (
+                            <Volume1 className="w-4 h-4" />
+                          ) : (
+                            <Volume2 className="w-4 h-4" />
+                          )}
+                        </button>
+
+                        <div
+                          ref={volumeTrackRef}
+                          role="slider"
+                          tabIndex={0}
+                          aria-label="Audio volume"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={effectiveVolume}
+                          title={`Volume: ${effectiveVolume}%`}
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            setIsAdjustingVolume(true);
+                            updateVolumeFromClientX(e.clientX);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              const nextVol = Math.min(100, effectiveVolume + 5);
+                              setVolume(nextVol);
+                              setIsMuted(false);
+                              lastVolumeRef.current = nextVol;
+                            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              const nextVol = Math.max(0, effectiveVolume - 5);
+                              setVolume(nextVol);
+                              setIsMuted(nextVol === 0);
+                            }
+                          }}
+                          className="group relative flex items-center w-16 sm:w-20 py-2 cursor-pointer touch-none"
+                        >
+                          <div className="relative w-full h-1.5 bg-[#ffffff]/30 rounded-full">
+                            <div
+                              className="h-full bg-[#ff6100] rounded-full"
+                              style={{ width: `${effectiveVolume}%` }}
+                            />
+                            <span
+                              aria-hidden="true"
+                              className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[#ffffff] border-2 border-[#ff6100] shadow transition-transform duration-150 ${
+                                isAdjustingVolume
+                                  ? 'scale-125'
+                                  : 'scale-95 group-hover:scale-125'
+                              }`}
+                              style={{ left: `${effectiveVolume}%` }}
+                            />
+                          </div>
+                        </div>
                       </div>
-                      <Settings className="w-4 h-4 shrink-0" />
-                      <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+
+                      {/* Settings Button & Popover */}
+                      <div ref={settingsRef} className="relative flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => setShowSettings((prev) => !prev)}
+                          aria-label="Player settings"
+                          aria-expanded={showSettings}
+                          className={`p-1 rounded transition-colors cursor-pointer ${
+                            showSettings ? 'text-[#ff6100]' : 'text-[#ffffff] hover:text-[#ff6100]'
+                          }`}
+                        >
+                          <Settings className="w-4 h-4 shrink-0" />
+                        </button>
+
+                        {showSettings && (
+                          <div className="absolute bottom-full right-0 mb-3 w-60 bg-[#000000]/95 text-[#ffffff] border border-[#ffffff]/20 rounded-lg shadow-2xl p-3 z-40 font-body">
+                            <div>
+                              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#e5e5e5]/75 mb-2">
+                                Playback Speed
+                              </p>
+                              <div className="grid grid-cols-5 gap-1">
+                                {PLAYBACK_SPEEDS.map((speed) => {
+                                  const active = playbackSpeed === speed;
+                                  return (
+                                    <button
+                                      key={speed}
+                                      type="button"
+                                      onClick={() => setPlaybackSpeed(speed)}
+                                      className={`py-1.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                                        active
+                                          ? 'bg-[#ff6100] text-[#ffffff]'
+                                          : 'bg-[#111111] border border-[#2e2e2e] text-[#e5e5e5] hover:border-[#ff6100]'
+                                      }`}
+                                    >
+                                      {speed}x
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="mt-3 pt-3 border-t border-[#ffffff]/15">
+                              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#e5e5e5]/75 mb-2">
+                                Quality
+                              </p>
+                              <div className="space-y-1">
+                                {VIDEO_QUALITIES.map((q) => {
+                                  const active = videoQuality === q;
+                                  return (
+                                    <button
+                                      key={q}
+                                      type="button"
+                                      onClick={() => setVideoQuality(q)}
+                                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded text-xs transition-colors cursor-pointer ${
+                                        active
+                                          ? 'bg-[#ff6100] text-[#ffffff] font-semibold'
+                                          : 'bg-[#111111] border border-[#2e2e2e] text-[#e5e5e5] hover:border-[#ff6100]'
+                                      }`}
+                                    >
+                                      <span>{q}</span>
+                                      {active && <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Fullscreen / Expand Screen Toggle */}
+                      <button
+                        type="button"
+                        onClick={handleToggleFullscreen}
+                        aria-label={isStageFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                        className="p-1 rounded text-[#ffffff] hover:text-[#ff6100] transition-colors cursor-pointer"
+                      >
+                        {isStageFullscreen ? (
+                          <Minimize2 className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <Maximize2 className="w-4 h-4 shrink-0" />
+                        )}
+                      </button>
                     </div>
                   </div>
                 </div>

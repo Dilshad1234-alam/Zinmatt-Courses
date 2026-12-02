@@ -1,45 +1,51 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import { fullProgramDetails, programDays } from './data/coursesData';
+import {
+  LEARNER_EMAIL_KEY,
+  PURCHASED_DAYS_KEY,
+  toDaySlugs,
+  useAuth,
+} from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import AuthModal from './components/AuthModal';
 import Home, { InlineModal } from './pages/Home';
 import Courses from './pages/Courses';
 import CourseDetail from './pages/CourseDetail';
 import CoursePreview from './pages/CoursePreview';
+import Login from './pages/Login';
+import Register from './pages/Register';
 
-const PURCHASED_DAYS_KEY = 'zinmatt_purchased_days';
-const LEARNER_EMAIL_KEY = 'zinmatt_learner_email';
-
-const normalizePath = (pathname) => {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  if (clean === '/courses') return '/courses';
-  if (clean.startsWith('/preview/')) {
-    const rest = clean.slice('/preview/'.length);
-    const slug = rest.startsWith('day-') ? rest : `day-${rest}`;
-    if (programDays.some((day) => day.id === slug)) {
-      return `/preview/${slug}`;
-    }
-    return '/courses';
-  }
-  if (clean.startsWith('/courses/')) {
-    const rest = clean.slice('/courses/'.length);
-    const slug = rest.startsWith('day/')
-      ? rest.slice('day/'.length).startsWith('day-')
-        ? rest.slice('day/'.length)
-        : `day-${rest.slice('day/'.length)}`
-      : rest.startsWith('day-')
-        ? rest
-        : `day-${rest}`;
-    if (programDays.some((day) => day.id === slug)) {
-      return `/courses/${slug}`;
-    }
-    return '/courses';
-  }
-  return '/';
+const resolveDayFromSlug = (rawSlug) => {
+  const clean = String(rawSlug || '').trim();
+  const slug = clean.startsWith('day-') ? clean : `day-${clean}`;
+  return programDays.find((day) => day.id === slug) || programDays[0];
 };
 
+function CourseDetailRoute(props) {
+  const { daySlug } = useParams();
+  const day = resolveDayFromSlug(daySlug);
+  return <CourseDetail key={day.id} day={day} {...props} />;
+}
+
+function CoursePreviewRoute({ onNavigate }) {
+  const { daySlug } = useParams();
+  const day = resolveDayFromSlug(daySlug);
+  return <CoursePreview key={day.id} day={day} onNavigate={onNavigate} />;
+}
+
 export default function App() {
-  const [currentPath, setCurrentPath] = useState(() => normalizePath(window.location.pathname));
+  const { user, token, refreshMe, openAuthModal } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [cartItems, setCartItems] = useState([]);
   const [modalState, setModalState] = useState(null);
@@ -53,13 +59,10 @@ export default function App() {
     }
   });
 
-  useEffect(() => {
-    const handlePopState = () => {
-      setCurrentPath(normalizePath(window.location.pathname));
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  const effectivePurchasedDayIds = useMemo(
+    () => Array.from(new Set([...purchasedDayIds, ...toDaySlugs(user)])),
+    [purchasedDayIds, user]
+  );
 
   const filteredDays = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -78,9 +81,8 @@ export default function App() {
   const isProgramInCart = cartItems.some((item) => item.id === fullProgramDetails.id);
 
   const handleScrollToSection = (sectionId) => {
-    if (currentPath !== '/') {
-      window.history.pushState({}, '', '/');
-      setCurrentPath('/');
+    if (location.pathname !== '/') {
+      navigate('/');
       window.setTimeout(() => {
         const el = document.getElementById(sectionId);
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -96,16 +98,14 @@ export default function App() {
 
   const handleNavigate = (target) => {
     if (
-      target === '/courses' ||
       target === '/' ||
+      target === '/courses' ||
+      target === '/login' ||
+      target === '/register' ||
       target.startsWith('/courses/') ||
       target.startsWith('/preview/')
     ) {
-      const nextPath = normalizePath(target);
-      if (window.location.pathname !== nextPath) {
-        window.history.pushState({}, '', nextPath);
-      }
-      setCurrentPath(nextPath);
+      navigate(target);
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       return;
     }
@@ -137,6 +137,9 @@ export default function App() {
       }
       return merged;
     });
+    if (token) {
+      refreshMe(token);
+    }
   };
 
   const handleRemoveFromCart = (itemId) => {
@@ -177,13 +180,7 @@ export default function App() {
     setModalState({ type: 'cart' });
   };
 
-  const activePreviewDay = currentPath.startsWith('/preview/')
-    ? programDays.find((day) => `/preview/${day.id}` === currentPath) || programDays[0]
-    : null;
-
-  const activeDetailDay = currentPath.startsWith('/courses/')
-    ? programDays.find((day) => `/courses/${day.id}` === currentPath) || programDays[0]
-    : null;
+  const navCurrentPath = location.pathname.startsWith('/courses') ? '/courses' : '/';
 
   return (
     <div className="min-h-screen w-full overflow-x-clip flex flex-col bg-white text-black font-body">
@@ -192,56 +189,83 @@ export default function App() {
         onSearchChange={setSearchQuery}
         cartCount={cartItems.length}
         onOpenCart={() => setModalState({ type: 'cart' })}
-        onOpenLogin={() => setModalState({ type: 'login' })}
+        onOpenLogin={() => openAuthModal('login')}
         onNavigate={handleNavigate}
-        currentPath={currentPath === '/' ? '/' : '/courses'}
+        currentPath={navCurrentPath}
+        authUser={user}
       />
 
-      {activePreviewDay ? (
-        <CoursePreview
-          key={activePreviewDay.id}
-          day={activePreviewDay}
-          onNavigate={handleNavigate}
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Home
+              filteredDays={filteredDays}
+              totalDaysCount={programDays.length}
+              searchQuery={searchQuery}
+              onClearSearch={() => setSearchQuery('')}
+              isProgramInCart={isProgramInCart}
+              purchasedDayIds={effectivePurchasedDayIds}
+              onOpenModal={setModalState}
+              onSelectProgram={handleSelectProgram}
+              onSelectDayForCart={handleSelectDayForCart}
+              onViewDayDetails={handleViewDayDetails}
+              onOpenPreview={handleOpenPreview}
+              onScrollToSection={handleScrollToSection}
+            />
+          }
         />
-      ) : activeDetailDay ? (
-        <CourseDetail
-          key={activeDetailDay.id}
-          day={activeDetailDay}
-          isProgramInCart={isProgramInCart}
-          purchasedDayIds={purchasedDayIds}
-          onSelectDayForCart={handleSelectDayForCart}
-          onSelectProgram={handleSelectProgram}
-          onNavigate={handleNavigate}
-          onViewDayDetails={handleViewDayDetails}
-          onOpenPreview={handleOpenPreview}
+        <Route
+          path="/courses"
+          element={
+            <Courses
+              searchQuery={searchQuery}
+              onClearSearch={() => setSearchQuery('')}
+              isProgramInCart={isProgramInCart}
+              purchasedDayIds={effectivePurchasedDayIds}
+              onSelectProgram={handleSelectProgram}
+              onSelectDayForCart={handleSelectDayForCart}
+              onViewDayDetails={handleViewDayDetails}
+              onOpenPreview={handleOpenPreview}
+            />
+          }
         />
-      ) : currentPath === '/courses' ? (
-        <Courses
-          searchQuery={searchQuery}
-          onClearSearch={() => setSearchQuery('')}
-          isProgramInCart={isProgramInCart}
-          purchasedDayIds={purchasedDayIds}
-          onSelectProgram={handleSelectProgram}
-          onSelectDayForCart={handleSelectDayForCart}
-          onViewDayDetails={handleViewDayDetails}
-          onOpenPreview={handleOpenPreview}
+        <Route
+          path="/courses/day/:daySlug"
+          element={
+            <CourseDetailRoute
+              isProgramInCart={isProgramInCart}
+              purchasedDayIds={effectivePurchasedDayIds}
+              onSelectDayForCart={handleSelectDayForCart}
+              onSelectProgram={handleSelectProgram}
+              onNavigate={handleNavigate}
+              onViewDayDetails={handleViewDayDetails}
+              onOpenPreview={handleOpenPreview}
+            />
+          }
         />
-      ) : (
-        <Home
-          filteredDays={filteredDays}
-          totalDaysCount={programDays.length}
-          searchQuery={searchQuery}
-          onClearSearch={() => setSearchQuery('')}
-          isProgramInCart={isProgramInCart}
-          purchasedDayIds={purchasedDayIds}
-          onOpenModal={setModalState}
-          onSelectProgram={handleSelectProgram}
-          onSelectDayForCart={handleSelectDayForCart}
-          onViewDayDetails={handleViewDayDetails}
-          onOpenPreview={handleOpenPreview}
-          onScrollToSection={handleScrollToSection}
+        <Route
+          path="/courses/:daySlug"
+          element={
+            <CourseDetailRoute
+              isProgramInCart={isProgramInCart}
+              purchasedDayIds={effectivePurchasedDayIds}
+              onSelectDayForCart={handleSelectDayForCart}
+              onSelectProgram={handleSelectProgram}
+              onNavigate={handleNavigate}
+              onViewDayDetails={handleViewDayDetails}
+              onOpenPreview={handleOpenPreview}
+            />
+          }
         />
-      )}
+        <Route
+          path="/preview/:daySlug"
+          element={<CoursePreviewRoute onNavigate={handleNavigate} />}
+        />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
 
       {modalState && (
         <InlineModal
@@ -258,9 +282,11 @@ export default function App() {
         />
       )}
 
+      <AuthModal />
+
       <Footer
         onSelectDay={handleViewDayDetails}
-        onOpenLogin={() => setModalState({ type: 'login' })}
+        onOpenLogin={() => openAuthModal('login')}
         onOpenCounseling={() =>
           setModalState({
             type: 'counseling',

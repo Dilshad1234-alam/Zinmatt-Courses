@@ -47,7 +47,7 @@ function DetailCoverVisual({ day }) {
       alt={day.title}
       decoding="async"
       onError={() => setFailed(true)}
-      className="w-full h-full object-cover object-top scale-[1.018] origin-top block"
+      className="w-full h-full object-cover object-top block"
     />
   );
 }
@@ -194,7 +194,7 @@ export default function CourseDetail({
     <main className="flex-1 bg-[#ffffff]">
       {/* 1. TOP HERO / SUMMARY BLOCK */}
       <section className="bg-[#ffffff] border-b border-[#e5e5e5] py-8 sm:py-12">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10 lg:px-16">
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <button
               type="button"
@@ -210,16 +210,16 @@ export default function CourseDetail({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
             {/* Left Side: Day Cover Visual */}
-            <div className="lg:col-span-5">
-              <div className="relative aspect-[1339/1150] w-full rounded-2xl overflow-hidden bg-[#000000] border border-[#e5e5e5] shadow-lg">
+            <div className="lg:col-span-6">
+              <div className="relative aspect-[4/3] min-h-[340px] sm:min-h-[400px] lg:min-h-[440px] w-full rounded-2xl overflow-hidden bg-[#000000] border border-[#e5e5e5] shadow-lg">
                 <DetailCoverVisual day={day} />
               </div>
             </div>
 
             {/* Right Side: Summary, Rating, Instructor, Price & Actions */}
-            <div className="lg:col-span-7 space-y-5">
+            <div className="lg:col-span-6 space-y-5">
               <div>
                 <p className="font-body text-xs font-bold uppercase tracking-wider text-[#ff6100]">
                   {day.badgeLabel}
@@ -306,7 +306,7 @@ export default function CourseDetail({
 
       {/* 2. ABOUT THIS SESSION & "THIS SESSION INCLUDES:" */}
       <section className="bg-[#f8f8f8] border-b border-[#e5e5e5] py-10 sm:py-14">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10 lg:px-16">
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
           <div className="max-w-3xl">
             <h2 className="font-heading font-bold text-2xl sm:text-3xl text-[#000000] tracking-tight">
               About This <span className="text-[#ff6100]">Session</span>
@@ -354,7 +354,7 @@ export default function CourseDetail({
 
       {/* 3. KEY OUTCOMES & "WHO MUST TAKE THIS SESSION?" */}
       <section className="bg-[#ffffff] border-b border-[#e5e5e5] py-10 sm:py-14">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10 lg:px-16">
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
           <h2 className="font-heading font-bold text-2xl sm:text-3xl text-[#000000] tracking-tight">
             Key <span className="text-[#ff6100]">Outcomes</span>
           </h2>
@@ -403,7 +403,7 @@ export default function CourseDetail({
 
       {/* 4. CORE SYLLABUS / WHAT YOU'LL LEARN */}
       <section className="bg-[#f8f8f8] border-b border-[#e5e5e5] py-10 sm:py-14">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10 lg:px-16">
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <h2 className="font-heading font-bold text-2xl sm:text-3xl text-[#000000] tracking-tight">
               Core Syllabus: <span className="text-[#ff6100]">What You&apos;ll Learn</span>
@@ -472,7 +472,7 @@ export default function CourseDetail({
 
       {/* 5. REVIEWS AND TESTIMONIALS + ADD A REVIEW */}
       <section className="bg-[#ffffff] border-b border-[#e5e5e5] py-10 sm:py-14">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10 lg:px-16">
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
           <h2 className="font-heading font-bold text-2xl sm:text-3xl text-[#000000] tracking-tight mb-6">
             Reviews and <span className="text-[#ff6100]">Testimonials</span>
           </h2>

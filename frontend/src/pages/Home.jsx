@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Award,
-  BookOpen,
   Calendar,
   Check,
   CheckCircle2,
@@ -9,7 +8,6 @@ import {
   ChevronRight,
   Compass,
   Globe,
-  GraduationCap,
   Layers,
   MoreVertical,
   PlayCircle,
@@ -20,9 +18,9 @@ import {
   Trash2,
   TrendingUp,
   UserCheck,
-  Users,
   X,
 } from 'lucide-react';
+import { formatRequestError, useAuth } from '../context/AuthContext';
 import {
   fullProgramDetails,
   googleReviews,
@@ -82,9 +80,8 @@ export function ReviewAvatar({ review }) {
   if (imgFailed || !review.avatarImage) {
     return (
       <span
-        className={`w-9 h-9 rounded-full font-body text-xs font-bold text-[#ffffff] flex items-center justify-center shrink-0 ${
-          review.avatarDark ? 'bg-[#000000]' : 'bg-[#ff6100]'
-        }`}
+        className={`w-9 h-9 rounded-full font-body text-xs font-bold text-[#ffffff] flex items-center justify-center shrink-0 ${review.avatarDark ? 'bg-[#000000]' : 'bg-[#ff6100]'
+          }`}
       >
         {review.initial}
       </span>
@@ -226,12 +223,12 @@ export function ProgramShowcaseSection({
       <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12">
         {showHeader && (
           <div className="text-center max-w-3xl mx-auto mb-4 sm:mb-6">
-            <h2 className="font-heading font-bold text-3xl sm:text-4xl text-black tracking-tight">
-              The Complete 9-Day Business &amp; Career Program
+            <h2 className="font-heading font-bold text-3xl sm:text-4xl text-[#000000] tracking-tight">
+              Explore the 9-Day Interactive Learning Arc
             </h2>
             <p className="font-body text-sm sm:text-base text-[#525252] mt-2 leading-relaxed">
-              Click any Day card in the arc to inspect its mentor and 5 core topics—covering digital
-              products, e-commerce, marketplaces, creator growth, AI, freelancing, and coaching.
+              Select any Day card in the showcase to inspect its mentor, 5 core topics, and ₹199
+              session or ₹999 full bundle.
             </p>
           </div>
         )}
@@ -281,9 +278,8 @@ export function ProgramShowcaseSection({
                 {selectedDay.topics.map((topic, idx) => (
                   <li
                     key={`topic-slot-${idx}`}
-                    className={`flex items-center gap-2.5 bg-[#ffffff] border border-[#e5e5e5] rounded-xl px-3.5 py-2 transition-colors duration-200 ${
-                      idx === selectedDay.topics.length - 1 ? 'sm:col-span-2' : ''
-                    }`}
+                    className={`flex items-center gap-2.5 bg-[#ffffff] border border-[#e5e5e5] rounded-xl px-3.5 py-2 transition-colors duration-200 ${idx === selectedDay.topics.length - 1 ? 'sm:col-span-2' : ''
+                      }`}
                   >
                     <span className="w-5 h-5 rounded-full bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
                       <Check className="w-3 h-3 stroke-[2.75]" />
@@ -309,11 +305,10 @@ export function ProgramShowcaseSection({
                       key={day.id}
                       type="button"
                       onClick={() => setActiveIndex(idx)}
-                      className={`font-body text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${
-                        isCurrent
-                          ? 'bg-[#ff6100] border-[#ff6100] text-[#ffffff]'
-                          : 'bg-[#ffffff] border-[#e5e5e5] text-[#000000] hover:border-[#ff6100]'
-                      }`}
+                      className={`font-body text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors cursor-pointer ${isCurrent
+                        ? 'bg-[#ff6100] border-[#ff6100] text-[#ffffff]'
+                        : 'bg-[#ffffff] border-[#e5e5e5] text-[#000000] hover:border-[#ff6100]'
+                        }`}
                     >
                       {day.dayLabel}
                     </button>
@@ -383,13 +378,11 @@ export function ProgramShowcaseSection({
                     aria-hidden={!isVisible}
                     tabIndex={isVisible ? 0 : -1}
                     style={slotStyle}
-                    className={`will-change-transform absolute w-44 sm:w-52 md:w-56 rounded-2xl bg-[#ffffff] border-2 overflow-hidden text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      isVisible ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
-                    } ${
-                      isSelected
+                    className={`will-change-transform absolute w-44 sm:w-52 md:w-56 rounded-2xl bg-[#ffffff] border-2 overflow-hidden text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isVisible ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
+                      } ${isSelected
                         ? 'border-[#ff6100] shadow-2xl'
                         : 'border-[#e5e5e5] hover:border-[#ff6100] shadow-lg'
-                    }`}
+                      }`}
                   >
                     <div className="relative h-36 sm:h-40 md:h-44 w-full bg-[#000000] overflow-hidden">
                       <DayCoverVisual
@@ -492,12 +485,13 @@ export function InlineModal({
   onPurchaseSuccess,
   onOpenPreview,
 }) {
+  const { user } = useAuth();
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [checkoutDone, setCheckoutDone] = useState(false);
-  const [loginDone, setLoginDone] = useState(false);
-  const [fullName, setFullName] = useState('');
+  const [fullName, setFullName] = useState(() => user?.name || '');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState(() => {
+    if (user?.email) return user.email;
     try {
       return window.localStorage.getItem('zinmatt_learner_email') || '';
     } catch {
@@ -597,7 +591,7 @@ export function InlineModal({
 
       const options = {
         key: razorpayKey,
-        amount: orderObj.amount || cartTotal * 100,
+        amount: orderPayload.amountInPaise || orderObj.amountInPaise || cartTotal * 100,
         currency: orderObj.currency || 'INR',
         name: 'Zinmatt Courses',
         description:
@@ -678,7 +672,9 @@ export function InlineModal({
       rzp.open();
     } catch (err) {
       setIsPaying(false);
-      setPaymentError(err?.message || 'Unable to start Razorpay checkout. Ensure backend is running on port 5000.');
+      setPaymentError(
+        formatRequestError(err, 'Unable to start Razorpay checkout. Ensure backend is running on port 5000.')
+      );
     }
   };
 
@@ -690,7 +686,9 @@ export function InlineModal({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-2xl bg-white border border-[#e5e5e5] rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
+        className={`relative w-full ${
+          modalState.type === 'cart' ? 'max-w-[380px] sm:max-w-[400px]' : 'max-w-2xl'
+        } bg-[#ffffff] border border-[#e5e5e5] rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -698,7 +696,11 @@ export function InlineModal({
           type="button"
           onClick={onClose}
           aria-label="Close modal"
-          className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-black text-white hover:bg-[#ff6100] flex items-center justify-center transition-colors cursor-pointer"
+          className={`absolute z-10 flex items-center justify-center transition-colors cursor-pointer ${
+            modalState.type === 'cart'
+              ? 'top-3.5 right-3.5 w-7 h-7 rounded-full text-[#525252] hover:bg-[#f8f8f8] hover:text-[#000000]'
+              : 'top-4 right-4 w-9 h-9 rounded-full bg-black text-white hover:bg-[#ff6100]'
+          }`}
         >
           <X className="w-4 h-4" />
         </button>
@@ -799,32 +801,31 @@ export function InlineModal({
 
         {/* Cart & Checkout */}
         {modalState.type === 'cart' && (
-          <div className="p-6 sm:p-8 overflow-y-auto">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-lg bg-[#ff6100] text-white flex items-center justify-center">
-                <ShoppingCart className="w-5 h-5" />
+          <div className="p-5 overflow-y-auto space-y-3">
+            <div className="flex items-center gap-2.5 pr-7">
+              <div className="w-8 h-8 rounded-lg bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
+                <ShoppingCart className="w-4 h-4" />
               </div>
-              <div>
-                <h3 className="font-heading font-bold text-2xl text-black">
+              <div className="min-w-0">
+                <h3 className="font-heading font-bold text-lg text-[#000000] leading-tight">
                   Your Learning Cart
                 </h3>
-                <p className="font-body text-xs text-[#525252]">
+                <p className="font-body text-[11px] text-[#525252]">
                   {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} selected
                 </p>
               </div>
             </div>
 
             {checkoutDone ? (
-              <div className="bg-[#f8f8f8] border border-[#ff6100] rounded-xl p-6 text-center">
-                <CheckCircle2 className="w-10 h-10 text-[#ff6100] mx-auto mb-3" />
-                <h4 className="font-heading font-bold text-xl text-black">
+              <div className="bg-[#f8f8f8] border border-[#ff6100] rounded-xl p-4 text-center space-y-2.5">
+                <CheckCircle2 className="w-8 h-8 text-[#ff6100] mx-auto" />
+                <h4 className="font-heading font-bold text-base text-[#000000]">
                   Payment Verified &amp; Enrolled!
                 </h4>
-                <p className="font-body text-sm text-[#525252] mt-2 max-w-md mx-auto">
-                  Thank you for choosing Zinmatt Courses. Your access is unlocked—you can now start
-                  your course preview right away.
+                <p className="font-body text-xs text-[#525252] leading-relaxed">
+                  Thank you for choosing Zinmatt Courses. Your course access is unlocked.
                 </p>
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2">
                   {purchasedDayIdForPreview && (
                     <button
                       type="button"
@@ -835,7 +836,7 @@ export function InlineModal({
                         onClose();
                         onOpenPreview?.(targetDay);
                       }}
-                      className="font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-6 py-2.5 rounded-lg transition-colors cursor-pointer"
+                      className="w-full sm:w-auto font-body text-xs font-semibold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer"
                     >
                       Start Course Preview →
                     </button>
@@ -843,30 +844,30 @@ export function InlineModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="font-body text-sm font-semibold border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] px-5 py-2.5 rounded-lg transition-colors cursor-pointer"
+                    className="w-full sm:w-auto font-body text-xs font-semibold border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer"
                   >
                     Back to Program
                   </button>
                 </div>
               </div>
             ) : cartItems.length === 0 ? (
-              <div className="bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl p-8 text-center">
-                <p className="font-body text-sm text-[#525252]">
-                  Your cart is currently empty. Join the complete 9-Day Practical Growth Program to
-                  unlock all 9 sessions, mentor guidance, and awards eligibility.
+              <div className="bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl p-5 text-center space-y-3">
+                <p className="font-body text-xs text-[#525252] leading-relaxed">
+                  Your cart is currently empty. Add a Day session or unlock the complete 9-Day
+                  Program Bundle.
                 </p>
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={onClose}
-                    className="font-body text-sm font-semibold border border-black text-black px-4 py-2 rounded-lg cursor-pointer"
+                    className="w-full sm:w-auto font-body text-xs font-semibold border border-[#000000] text-[#000000] px-3.5 py-2 rounded-lg cursor-pointer"
                   >
                     Browse 9-Day Schedule
                   </button>
                   <button
                     type="button"
                     onClick={onSelectProgram}
-                    className="font-body text-sm font-bold bg-[#ff6100] text-white px-4 py-2 rounded-lg cursor-pointer"
+                    className="w-full sm:w-auto font-body text-xs font-semibold bg-[#ff6100] text-[#ffffff] px-3.5 py-2 rounded-lg cursor-pointer"
                   >
                     Join 9-Day Bundle @ ₹{fullProgramDetails.price}
                   </button>
@@ -874,29 +875,31 @@ export function InlineModal({
               </div>
             ) : (
               <>
-                <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-44 overflow-y-auto pr-0.5">
                   {cartItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-4 bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl p-3.5"
+                      className="flex items-center justify-between gap-2.5 bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl px-3 py-2.5"
                     >
                       <div className="min-w-0">
-                        <p className="font-heading font-bold text-sm text-black truncate">
+                        <p className="font-heading font-bold text-xs text-[#000000] truncate">
                           {item.title}
                         </p>
-                        <p className="font-body text-xs text-[#525252] mt-0.5">{item.mode}</p>
+                        <p className="font-body text-[11px] text-[#525252] truncate mt-0.5">
+                          {item.mode}
+                        </p>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="font-body text-sm font-bold text-black">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-body text-xs font-bold text-[#000000]">
                           ₹{item.price.toLocaleString('en-IN')}
                         </span>
                         <button
                           type="button"
                           onClick={() => onRemoveFromCart(item.id)}
                           aria-label={`Remove ${item.title}`}
-                          className="p-1.5 text-[#525252] hover:text-[#ff6100] cursor-pointer"
+                          className="p-1 text-[#525252] hover:text-[#ff6100] cursor-pointer"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -905,13 +908,13 @@ export function InlineModal({
 
                 <form
                   onSubmit={handleRazorpayCheckout}
-                  className="mt-6 pt-5 border-t border-[#e5e5e5] space-y-3"
+                  className="pt-3 border-t border-[#e5e5e5] space-y-2.5"
                 >
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center justify-between">
                     <span className="font-body text-sm font-semibold text-[#525252]">
                       Total Payable
                     </span>
-                    <span className="font-heading font-bold text-2xl text-[#ff6100]">
+                    <span className="font-heading font-bold text-lg text-[#ff6100]">
                       ₹{cartTotal.toLocaleString('en-IN')}
                     </span>
                   </div>
@@ -919,28 +922,28 @@ export function InlineModal({
                   {paymentError && (
                     <div
                       role="alert"
-                      className="font-body text-xs sm:text-sm font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3.5 py-2.5"
+                      className="font-body text-xs font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3 py-2"
                     >
                       {paymentError}
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="text"
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Full Name"
-                      className="font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-black placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                      className="w-full font-body text-xs bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                     />
                     <input
                       type="tel"
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="WhatsApp / Mobile Number"
-                      className="font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-black placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                      placeholder="WhatsApp / Mobile"
+                      className="w-full font-body text-xs bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                     />
                   </div>
                   <input
@@ -948,20 +951,20 @@ export function InlineModal({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email Address (for program access & certificate)"
-                    className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-black placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                    placeholder="Email Address (for access & certificate)"
+                    className="w-full font-body text-xs bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                   />
 
                   <button
                     type="submit"
                     disabled={isPaying}
-                    className="w-full font-body font-bold text-sm sm:text-base bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-3 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2.5"
+                    className="w-full font-body font-semibold text-sm bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-2.5 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
                   >
                     {/* Razorpay Bolt Mark */}
                     <svg
                       viewBox="0 0 24 24"
                       aria-hidden="true"
-                      className="w-4 h-4 fill-current shrink-0"
+                      className="w-3.5 h-3.5 fill-current shrink-0"
                     >
                       <path d="M14.5 2L5 13h6l-1.5 9L19 11h-6l1.5-9z" />
                     </svg>
@@ -973,20 +976,20 @@ export function InlineModal({
                   </button>
 
                   {/* PhonePe & Razorpay Payment Badges */}
-                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] font-body text-[#525252]">
-                    <span>UPI / PhonePe, Cards &amp; NetBanking supported</span>
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 bg-[#f8f8f8] border border-[#e5e5e5] px-2.5 py-1 rounded-md font-bold text-[#000000]">
-                        <span className="w-4 h-4 rounded-full bg-[#ff6100] text-[#ffffff] text-[10px] font-extrabold inline-flex items-center justify-center">
+                  <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-body text-[#525252]">
+                    <span>UPI, Cards &amp; NetBanking supported</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="inline-flex items-center gap-1 bg-[#f8f8f8] border border-[#e5e5e5] px-2 py-0.5 rounded-md font-bold text-[#000000]">
+                        <span className="w-3.5 h-3.5 rounded-full bg-[#ff6100] text-[#ffffff] text-[9px] font-extrabold inline-flex items-center justify-center">
                           Pe
                         </span>
                         <span>PhonePe</span>
                       </span>
-                      <span className="inline-flex items-center gap-1 bg-[#000000] text-[#ffffff] px-2.5 py-1 rounded-md font-bold">
+                      <span className="inline-flex items-center gap-1 bg-[#000000] text-[#ffffff] px-2 py-0.5 rounded-md font-bold">
                         <svg
                           viewBox="0 0 24 24"
                           aria-hidden="true"
-                          className="w-3 h-3 fill-[#ff6100] shrink-0"
+                          className="w-2.5 h-2.5 fill-[#ff6100] shrink-0"
                         >
                           <path d="M14.5 2L5 13h6l-1.5 9L19 11h-6l1.5-9z" />
                         </svg>
@@ -996,81 +999,6 @@ export function InlineModal({
                   </div>
                 </form>
               </>
-            )}
-          </div>
-        )}
-
-        {/* Student Login */}
-        {modalState.type === 'login' && (
-          <div className="p-6 sm:p-8">
-            <div className="flex items-center gap-3 mb-5">
-              <span className="w-10 h-10 rounded-lg bg-[#ff6100] text-white flex items-center justify-center">
-                <GraduationCap className="w-5 h-5" />
-              </span>
-              <div>
-                <h3 className="font-heading font-bold text-2xl text-black">
-                  Student Portal Login
-                </h3>
-                <p className="font-body text-xs text-[#525252]">
-                  Access your 9-day program sessions &amp; certificates
-                </p>
-              </div>
-            </div>
-
-            {loginDone ? (
-              <div className="bg-[#f8f8f8] border border-[#ff6100] rounded-xl p-6 text-center">
-                <Check className="w-9 h-9 text-[#ff6100] mx-auto mb-2" />
-                <h4 className="font-heading font-bold text-lg text-black">
-                  Welcome Back to Zinmatt Courses!
-                </h4>
-                <p className="font-body text-sm text-[#525252] mt-1">
-                  Your learner dashboard session is ready.
-                </p>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="mt-4 font-body text-sm font-bold bg-[#ff6100] text-white px-5 py-2.5 rounded-lg cursor-pointer"
-                >
-                  Continue Learning
-                </button>
-              </div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setLoginDone(true);
-                }}
-                className="space-y-4"
-              >
-                <div>
-                  <label className="block font-body text-xs font-semibold text-black mb-1.5">
-                    Registered Email or Mobile
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="you@example.com"
-                    className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-black placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-body text-xs font-semibold text-black mb-1.5">
-                    Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    placeholder="Enter your password"
-                    className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-black placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full font-body text-sm font-bold bg-[#ff6100] hover:bg-[#e55700] text-white py-3 rounded-lg transition-colors cursor-pointer"
-                >
-                  Sign In to Dashboard
-                </button>
-              </form>
             )}
           </div>
         )}
@@ -1192,6 +1120,33 @@ export function InlineModal({
   );
 }
 
+const HERO_TEAM_SOURCES = [
+  '/images/zinmatt-team.png',
+  '/images/zinmatt-team.jpg',
+  '/images/zinmatt-team.webp',
+  '/image/zinmatt-team.jpg',
+  '/image/zinmatt-team.png',
+  '/image/zinmatt-team.webp',
+];
+
+function HeroTeamVisual() {
+  const [srcIdx, setSrcIdx] = useState(0);
+
+  if (srcIdx >= HERO_TEAM_SOURCES.length) {
+    return null;
+  }
+
+  return (
+    <img
+      src={HERO_TEAM_SOURCES[srcIdx]}
+      alt="Zinmatt Mentors and Team"
+      decoding="async"
+      onError={() => setSrcIdx((prev) => prev + 1)}
+      className="w-full h-full max-h-[380px] sm:max-h-[460px] lg:max-h-[520px] xl:max-h-[560px] object-contain object-bottom mix-blend-lighten select-none pointer-events-none block"
+    />
+  );
+}
+
 export default function Home({
   filteredDays,
   totalDaysCount,
@@ -1270,17 +1225,17 @@ export default function Home({
 
   return (
     <main className="flex-1">
-      {/* 1. HERO SECTION (#hero) */}
+      {/* 1. HERO BANNER (#hero) */}
       <section
         id="hero"
-        className="relative overflow-hidden bg-black text-white py-20 sm:py-24 lg:py-28"
+        className="relative overflow-hidden bg-[#000000] text-[#ffffff] w-full pt-0 pb-12 sm:pb-14 lg:pb-16 flex flex-col items-center"
       >
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 50% 0%, rgba(255, 97, 0, 0.22) 0%, rgba(17, 17, 17, 0.4) 45%, rgba(0, 0, 0, 1) 80%)',
+              'radial-gradient(circle at 50% 25%, rgba(255, 97, 0, 0.24) 0%, rgba(17, 17, 17, 0.4) 48%, rgba(0, 0, 0, 1) 82%)',
           }}
         />
         <div
@@ -1293,28 +1248,42 @@ export default function Home({
           }}
         />
 
-        <div className="relative w-full max-w-none px-3 sm:px-6 lg:px-10 text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#111111] border border-[#ff6100] mb-7">
-            <Sparkles className="w-3.5 h-3.5 text-[#ff6100]" />
-            <span className="font-body text-xs sm:text-sm font-medium text-white tracking-wide">
-              Practical &amp; Industry-Ready 9-Day Program
-            </span>
+        {/* Top Team Banner Visual (Shifted Upward) */}
+        <div className="relative w-full max-w-[1440px] mx-auto px-2 sm:px-4 lg:px-6 -mt-12 sm:-mt-24 lg:-mt-32 xl:-mt-36">
+          <div className="relative w-full aspect-[2/1] max-h-[380px] sm:max-h-[460px] lg:max-h-[520px] xl:max-h-[560px] flex items-end justify-center overflow-hidden">
+            <HeroTeamVisual />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28 bg-gradient-to-t from-[#000000] via-[#000000]/70 to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-10 sm:w-20 bg-gradient-to-r from-[#000000] to-transparent"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-10 sm:w-20 bg-gradient-to-l from-[#000000] to-transparent"
+            />
           </div>
+        </div>
 
-          <h1 className="font-heading font-bold text-4xl sm:text-5xl lg:text-6xl text-white tracking-tight leading-[1.12] max-w-4xl mx-auto">
+        {/* Hero Headline, Copy & CTA Buttons Below Team Visual */}
+        <div className="relative z-10 w-full max-w-4xl mx-auto px-4 sm:px-6 text-center -mt-3 sm:-mt-5 lg:-mt-6">
+
+          <h1 className="font-heading font-bold text-3xl sm:text-5xl lg:text-6xl text-[#ffffff] tracking-tight leading-[1.12] mt-8">
             Fueling Skills, Igniting <span className="text-[#ff6100]">Careers</span>
           </h1>
 
-          <p className="font-body text-base sm:text-lg text-[#e5e5e5] max-w-2xl mx-auto mt-6 leading-relaxed">
+          <p className="font-body text-sm sm:text-base lg:text-lg text-[#e5e5e5] max-w-2xl mx-auto mt-4 leading-relaxed">
             Master digital product selling, e-commerce, marketplaces, content creation, AI,
             freelancing, and online coaching across 9 mentor-led practical days.
           </p>
 
-          <div className="mt-9 flex flex-col sm:flex-row items-center justify-center gap-4">
+          <div className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3.5 sm:gap-4">
             <button
               type="button"
               onClick={() => onScrollToSection('courses')}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 font-body font-semibold text-sm sm:text-base bg-[#ff6100] hover:bg-[#e55700] text-white px-7 py-3.5 rounded-lg transition-colors cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 font-body font-semibold text-sm sm:text-base bg-[#ff6100] hover:bg-[#e55700] text-[#ffffff] px-7 py-3.5 rounded-lg transition-colors cursor-pointer"
             >
               <span>Start Learning →</span>
             </button>
@@ -1322,31 +1291,10 @@ export default function Home({
             <button
               type="button"
               onClick={() => onScrollToSection('bundle')}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 font-body font-semibold text-sm sm:text-base bg-black hover:bg-[#111111] text-white border border-white hover:border-[#ff6100] hover:text-[#ff6100] px-7 py-3.5 rounded-lg transition-colors cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 font-body font-semibold text-sm sm:text-base bg-[#000000] hover:bg-[#111111] text-[#ffffff] border border-[#ffffff] hover:border-[#ff6100] hover:text-[#ff6100] px-7 py-3.5 rounded-lg transition-colors cursor-pointer"
             >
               <span>Explore 9-Day Program</span>
             </button>
-          </div>
-
-          <div className="mt-14 pt-8 border-t border-[#111111] max-w-3xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-6">
-            <div className="flex items-center justify-center gap-2.5">
-              <BookOpen className="w-4 h-4 text-[#ff6100] shrink-0" />
-              <span className="font-body text-sm font-medium text-[#e5e5e5]">
-                <strong className="text-white font-semibold">9 Days</strong> Practical Curriculum
-              </span>
-            </div>
-            <div className="flex items-center justify-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-[#ff6100] shrink-0" />
-              <span className="font-body text-sm font-medium text-[#e5e5e5]">
-                <strong className="text-white font-semibold">100%</strong> Mentor-Led Execution
-              </span>
-            </div>
-            <div className="flex items-center justify-center gap-2.5">
-              <Users className="w-4 h-4 text-[#ff6100] shrink-0" />
-              <span className="font-body text-sm font-medium text-[#e5e5e5]">
-                <strong className="text-white font-semibold">5000+</strong> Students Trained
-              </span>
-            </div>
           </div>
         </div>
       </section>
@@ -1399,9 +1347,8 @@ export default function Home({
                 return (
                   <article
                     key={day.id}
-                    className={`rounded-2xl overflow-hidden bg-[#ffffff] border flex flex-col justify-between ${
-                      isSelectedInArc ? 'border-[#ff6100]' : 'border-[#e5e5e5]'
-                    }`}
+                    className={`rounded-2xl overflow-hidden bg-[#ffffff] border flex flex-col justify-between ${isSelectedInArc ? 'border-[#ff6100]' : 'border-[#e5e5e5]'
+                      }`}
                   >
                     <button
                       type="button"
@@ -1734,9 +1681,8 @@ export default function Home({
               return (
                 <div
                   key={faq.id}
-                  className={`rounded-xl border bg-[#ffffff] transition-colors duration-200 overflow-hidden ${
-                    isOpen ? 'border-[#ff6100]' : 'border-[#e5e5e5]'
-                  }`}
+                  className={`rounded-xl border bg-[#ffffff] transition-colors duration-200 overflow-hidden ${isOpen ? 'border-[#ff6100]' : 'border-[#e5e5e5]'
+                    }`}
                 >
                   <button
                     type="button"
@@ -1750,11 +1696,10 @@ export default function Home({
                     </h3>
                     <span
                       aria-hidden="true"
-                      className={`w-7 h-7 rounded-full border font-body text-base font-bold flex items-center justify-center shrink-0 transition-colors duration-200 ${
-                        isOpen
-                          ? 'border-[#ff6100] bg-[#ff6100] text-[#ffffff]'
-                          : 'border-[#e5e5e5] bg-[#ffffff] text-[#000000]'
-                      }`}
+                      className={`w-7 h-7 rounded-full border font-body text-base font-bold flex items-center justify-center shrink-0 transition-colors duration-200 ${isOpen
+                        ? 'border-[#ff6100] bg-[#ff6100] text-[#ffffff]'
+                        : 'border-[#e5e5e5] bg-[#ffffff] text-[#000000]'
+                        }`}
                     >
                       {isOpen ? '−' : '+'}
                     </span>
@@ -1762,9 +1707,8 @@ export default function Home({
 
                   <div
                     id={`${faq.id}-answer`}
-                    className={`grid transition-all duration-300 ease-out ${
-                      isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-                    }`}
+                    className={`grid transition-all duration-300 ease-out ${isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                      }`}
                   >
                     <div className="overflow-hidden">
                       <div className="px-5 pb-4 pt-1 border-t border-[#f0f0f0]">

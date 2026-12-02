@@ -202,7 +202,7 @@ export default function Courses({
                         }}
                         className="font-body text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer"
                       >
-                        Enroll
+                        Enroll - ₹199
                       </button>
                     )}
                   </div>

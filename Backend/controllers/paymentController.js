@@ -1,6 +1,23 @@
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
 const Enrollment = require('../models/Enrollment');
+const User = require('../models/User');
+const {
+  buildCourseConfirmationEmailTemplate,
+  sendBrevoEmail,
+} = require('../utils/sendEmail');
+
+const DAY_TITLES = {
+  1: 'Day 1: How to Start Digital Product Selling Business',
+  2: 'Day 2: E-commerce & Quick Commerce',
+  3: 'Day 3: Marketplace Business',
+  4: 'Day 4: How to Become a Digital Creator',
+  5: 'Day 5: Google Business Profile & SMM',
+  6: 'Day 6: Artificial Intelligence (AI)',
+  7: 'Day 7: How to Start Freelancing & Agency',
+  8: 'Day 8: How to Start Online Coaching Business',
+  9: 'Day 9: Recap, Business Opportunities & Awards',
+};
 
 const SINGLE_DAY_PRICE_INR = 199;
 const BUNDLE_9_DAY_PRICE_INR = 999;
@@ -251,6 +268,7 @@ const verifyPayment = async (req, res, next) => {
     }
 
     let enrollment = await Enrollment.findOne({ razorpayPaymentId });
+    let isNewEnrollment = false;
     if (!enrollment) {
       enrollment = await Enrollment.create({
         fullName: customer.fullName,
@@ -264,6 +282,7 @@ const verifyPayment = async (req, res, next) => {
         razorpaySignature,
         status: 'paid',
       });
+      isNewEnrollment = true;
     }
 
     const paidEnrollments = await Enrollment.find({
@@ -272,6 +291,50 @@ const verifyPayment = async (req, res, next) => {
     }).sort({ createdAt: -1 });
 
     const purchasedDayIds = collectUniquePurchasedDays(paidEnrollments);
+    const hasFullBundle =
+      purchasedDayIds.length === ALL_DAY_IDS.length ||
+      paidEnrollments.some((item) => item.purchaseType === 'bundle_9_day');
+
+    await User.findOneAndUpdate(
+      { email: customer.email },
+      {
+        $set: {
+          purchasedCourses: purchasedDayIds,
+          hasFullBundle,
+        },
+      }
+    );
+
+    if (isNewEnrollment) {
+      const courseTitle =
+        purchase.purchaseType === 'bundle_9_day'
+          ? 'Zinmatt 9-Day Business & Career Program Bundle'
+          : purchase.dayIds
+              .map((id) => DAY_TITLES[id] || `Day ${id} Session`)
+              .join(', ');
+      const frontendBase = String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(
+        /\/+$/,
+        ''
+      );
+      const ctaUrl = `${frontendBase}/courses`;
+
+      sendBrevoEmail({
+        toEmail: customer.email,
+        toName: customer.fullName,
+        subject: 'Course Confirmed — Welcome to Zinmatt Courses',
+        htmlContent: buildCourseConfirmationEmailTemplate({
+          fullName: customer.fullName,
+          courseTitle,
+          amount: purchase.amount,
+          orderId: razorpayOrderId,
+          paymentId: razorpayPaymentId,
+          ctaUrl,
+        }),
+        textContent: `Hi ${customer.fullName},\n\nYour enrollment is confirmed for ${courseTitle}.\nAmount Paid: INR ${purchase.amount}\nOrder ID: ${razorpayOrderId}\nPayment ID: ${razorpayPaymentId}\nStart learning: ${ctaUrl}\n\n- Zinmatt Courses`,
+      }).catch((mailErr) => {
+        console.error('Brevo course confirmation email failed:', mailErr.message);
+      });
+    }
 
     return res.status(200).json({
       success: true,
