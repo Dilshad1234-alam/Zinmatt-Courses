@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-orange: #ff6100;
+  --color-brand-white: #ffffff;
+  --color-brand-black: #000000;
+  --color-neutral-surface: #f8f8f8;
+  --color-neutral-border: #e5e5e5;
+  --color-neutral-muted: #525252;
+  --color-neutral-ink: #111111;
+
+  --font-heading: Arial, Helvetica, sans-serif;
+  --font-body: "Inter", sans-serif;
+  --font-sans: "Inter", sans-serif;
+}
+
+:root {
+  --zinmatt-orange: #ff6100;
+  --zinmatt-white: #ffffff;
+  --zinmatt-black: #000000;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: "Inter", sans-serif;
+    background-color: #ffffff;
+    color: #000000;
+  }
+
+  body {
+    margin: 0;
+    background-color: #ffffff;
+    color: #000000;
+    font-family: "Inter", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: Arial, Helvetica, sans-serif;
+    font-weight: 700;
+  }
+}
+
+.arc-stage {
+  --arc-x1: 48px;
+  --arc-x2: 90px;
+  --arc-x3: 130px;
+}
+
+@media (min-width: 640px) {
+  .arc-stage {
+    --arc-x1: 105px;
+    --arc-x2: 195px;
+    --arc-x3: 270px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .arc-stage {
+    --arc-x1: 95px;
+    --arc-x2: 180px;
+    --arc-x3: 250px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .arc-stage {
+    --arc-x1: 130px;
+    --arc-x2: 245px;
+    --arc-x3: 335px;
+  }
+}
+
+@media (min-width: 1536px) {
+  .arc-stage {
+    --arc-x1: 150px;
+    --arc-x2: 290px;
+    --arc-x3: 390px;
+  }
+}
