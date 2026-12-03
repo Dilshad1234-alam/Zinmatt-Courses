@@ -1,4 +1,3 @@
-import { MessageCircle } from 'lucide-react';
 import { programDays } from '../data/coursesData';
 
 export default function Footer({
@@ -20,7 +19,7 @@ export default function Footer({
     <footer className="bg-white border-t border-[#e5e5e5] text-black">
       <div className="w-full max-w-[1720px] mx-auto px-5 sm:px-8 lg:px-14 py-14">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
-          {/* Column 1: Brand Summary + WhatsApp Us CTA */}
+          {/* Column 1: Brand Summary */}
           <div>
             <a
               href="#hero"
@@ -40,16 +39,6 @@ export default function Footer({
               Practical 9-day digital business, creator, e-commerce, AI, freelancing, and coaching
               training built for learners across India.
             </p>
-
-            <a
-              href="https://wa.me/919999999999?text=Hi%20Zinmatt%20Courses%2C%20I%20want%20to%20learn%20more%20about%20the%209-day%20program."
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-5 inline-flex items-center gap-2 font-body text-sm font-semibold bg-[#ff6100] hover:bg-[#e55700] text-white px-5 py-2.5 rounded-lg transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>WhatsApp Us</span>
-            </a>
           </div>
 
           {/* Column 2: Program Highlights */}

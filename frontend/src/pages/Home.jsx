@@ -708,9 +708,8 @@ export function InlineModal({
       onClick={onClose}
     >
       <div
-        className={`relative w-full ${
-          modalState.type === 'cart' ? 'max-w-[380px] sm:max-w-[400px]' : 'max-w-2xl'
-        } bg-[#ffffff] border border-[#e5e5e5] rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col`}
+        className={`relative w-full ${modalState.type === 'cart' ? 'max-w-[440px] sm:max-w-[480px]' : 'max-w-2xl'
+          } bg-[#ffffff] border border-[#e5e5e5] rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -718,11 +717,10 @@ export function InlineModal({
           type="button"
           onClick={onClose}
           aria-label="Close modal"
-          className={`absolute z-10 flex items-center justify-center transition-colors cursor-pointer ${
-            modalState.type === 'cart'
-              ? 'top-3.5 right-3.5 w-7 h-7 rounded-full text-[#525252] hover:bg-[#f8f8f8] hover:text-[#000000]'
-              : 'top-4 right-4 w-9 h-9 rounded-full bg-black text-white hover:bg-[#ff6100]'
-          }`}
+          className={`absolute z-10 flex items-center justify-center transition-colors cursor-pointer ${modalState.type === 'cart'
+            ? 'top-4 right-4 w-8 h-8 rounded-full text-[#525252] hover:bg-[#f8f8f8] hover:text-[#000000]'
+            : 'top-4 right-4 w-9 h-9 rounded-full bg-black text-white hover:bg-[#ff6100]'
+            }`}
         >
           <X className="w-4 h-4" />
         </button>
@@ -823,16 +821,16 @@ export function InlineModal({
 
         {/* Cart & Checkout */}
         {modalState.type === 'cart' && (
-          <div className="p-5 overflow-y-auto space-y-3">
-            <div className="flex items-center gap-2.5 pr-7">
-              <div className="w-8 h-8 rounded-lg bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
-                <ShoppingCart className="w-4 h-4" />
+          <div className="p-6 sm:p-7 overflow-y-auto space-y-4">
+            <div className="flex items-center gap-3 pr-8">
+              <div className="w-10 h-10 rounded-xl bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
+                <ShoppingCart className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-heading font-bold text-lg text-[#000000] leading-tight">
+                <h3 className="font-heading font-bold text-xl text-[#000000] leading-tight">
                   Your Learning Cart
                 </h3>
-                <p className="font-body text-[11px] text-[#525252]">
+                <p className="font-body text-xs text-[#525252]">
                   {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} selected
                 </p>
               </div>
@@ -898,22 +896,22 @@ export function InlineModal({
               </div>
             ) : (
               <>
-                <div className="space-y-2 max-h-44 overflow-y-auto pr-0.5">
+                <div className="space-y-2.5 max-h-52 overflow-y-auto pr-0.5">
                   {cartItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-2.5 bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl px-3 py-2.5"
+                      className="flex items-center justify-between gap-3 bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl px-3.5 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="font-heading font-bold text-xs text-[#000000] truncate">
+                        <p className="font-heading font-bold text-sm text-[#000000] truncate">
                           {item.title}
                         </p>
-                        <p className="font-body text-[11px] text-[#525252] truncate mt-0.5">
+                        <p className="font-body text-xs text-[#525252] truncate mt-0.5">
                           {item.mode}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-body text-xs font-bold text-[#000000]">
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="font-body text-sm font-bold text-[#000000]">
                           ₹{item.price.toLocaleString('en-IN')}
                         </span>
                         <button
@@ -922,7 +920,7 @@ export function InlineModal({
                           aria-label={`Remove ${item.title}`}
                           className="p-1 text-[#525252] hover:text-[#ff6100] cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
@@ -931,13 +929,13 @@ export function InlineModal({
 
                 <form
                   onSubmit={handleRazorpayCheckout}
-                  className="pt-3 border-t border-[#e5e5e5] space-y-2.5"
+                  className="pt-3.5 border-t border-[#e5e5e5] space-y-3"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-body text-sm font-semibold text-[#525252]">
                       Total Payable
                     </span>
-                    <span className="font-heading font-bold text-lg text-[#ff6100]">
+                    <span className="font-heading font-bold text-xl text-[#ff6100]">
                       ₹{cartTotal.toLocaleString('en-IN')}
                     </span>
                   </div>
@@ -945,20 +943,20 @@ export function InlineModal({
                   {paymentError && (
                     <div
                       role="alert"
-                      className="font-body text-xs font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3 py-2"
+                      className="font-body text-xs sm:text-sm font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3.5 py-2.5"
                     >
                       {paymentError}
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
                       type="text"
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Full Name"
-                      className="w-full font-body text-xs bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                      className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                     />
                     <input
                       type="tel"
@@ -966,7 +964,7 @@ export function InlineModal({
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="WhatsApp / Mobile"
-                      className="w-full font-body text-xs bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                      className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                     />
                   </div>
                   <input
@@ -975,19 +973,19 @@ export function InlineModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Email Address (for access & certificate)"
-                    className="w-full font-body text-xs bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                    className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                   />
 
                   <button
                     type="submit"
                     disabled={isPaying}
-                    className="w-full font-body font-semibold text-sm bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-2.5 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+                    className="w-full font-body font-semibold text-sm bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
                   >
                     {/* Razorpay Bolt Mark */}
                     <svg
                       viewBox="0 0 24 24"
                       aria-hidden="true"
-                      className="w-3.5 h-3.5 fill-current shrink-0"
+                      className="w-4 h-4 fill-current shrink-0"
                     >
                       <path d="M14.5 2L5 13h6l-1.5 9L19 11h-6l1.5-9z" />
                     </svg>
@@ -999,7 +997,7 @@ export function InlineModal({
                   </button>
 
                   {/* PhonePe & Razorpay Payment Badges */}
-                  <div className="pt-0.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-body text-[#525252]">
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs font-body text-[#525252]">
                     <span>UPI, Cards &amp; NetBanking supported</span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span className="inline-flex items-center gap-1 bg-[#f8f8f8] border border-[#e5e5e5] px-2 py-0.5 rounded-md font-bold text-[#000000]">
@@ -1144,12 +1142,8 @@ export function InlineModal({
 }
 
 const HERO_TEAM_SOURCES = [
-  '/images/zinmatt-team.png',
-  '/images/zinmatt-team.jpg',
-  '/images/zinmatt-team.webp',
-  '/image/zinmatt-team.jpg',
   '/image/zinmatt-team.png',
-  '/image/zinmatt-team.webp',
+  '/images/zinmatt-team.jpeg',
 ];
 
 function HeroTeamVisual() {
@@ -1165,7 +1159,7 @@ function HeroTeamVisual() {
       alt="Zinmatt Mentors and Team"
       decoding="async"
       onError={() => setSrcIdx((prev) => prev + 1)}
-      className="w-full h-full max-h-[380px] sm:max-h-[460px] lg:max-h-[520px] xl:max-h-[560px] object-contain object-bottom mix-blend-lighten select-none pointer-events-none block"
+      className="w-full h-full object-cover object-top mix-blend-lighten select-none pointer-events-none block"
     />
   );
 }
@@ -1253,7 +1247,7 @@ export default function Home({
       {/* 1. HERO BANNER (#hero) */}
       <section
         id="hero"
-        className="relative overflow-hidden bg-[#000000] text-[#ffffff] w-full pt-0 pb-12 sm:pb-14 lg:pb-16 flex flex-col items-center"
+        className="relative overflow-hidden bg-[#000000] text-[#ffffff] w-full pt-0 pb-8 sm:pb-10 lg:pb-12 flex flex-col items-center"
       >
         <div
           aria-hidden="true"
@@ -1273,21 +1267,21 @@ export default function Home({
           }}
         />
 
-        {/* Top Team Banner Visual (Shifted Upward) */}
-        <div className="relative w-full max-w-[1440px] mx-auto px-2 sm:px-4 lg:px-6 -mt-12 sm:-mt-24 lg:-mt-32 xl:-mt-36">
-          <div className="relative w-full aspect-[2/1] max-h-[380px] sm:max-h-[460px] lg:max-h-[520px] xl:max-h-[560px] flex items-end justify-center overflow-hidden">
+        {/* Top Team Banner Visual */}
+        <div className="relative w-full max-w-[1320px] mx-auto px-2 sm:px-4 pt-2 sm:pt-3 lg:pt-4">
+          <div className="relative w-full aspect-[2479/1056] max-h-[220px] sm:max-h-[390px] lg:max-h-[490px] xl:max-h-[520px] mx-auto flex items-end justify-center overflow-hidden">
             <HeroTeamVisual />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 sm:h-28 bg-gradient-to-t from-[#000000] via-[#000000]/70 to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-24 bg-gradient-to-t from-[#000000] via-[#000000]/75 to-transparent"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 w-10 sm:w-20 bg-gradient-to-r from-[#000000] to-transparent"
+              className="pointer-events-none absolute inset-y-0 left-0 w-8 sm:w-16 bg-gradient-to-r from-[#000000] to-transparent"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-10 sm:w-20 bg-gradient-to-l from-[#000000] to-transparent"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 sm:w-16 bg-gradient-to-l from-[#000000] to-transparent"
             />
           </div>
         </div>
@@ -1295,7 +1289,7 @@ export default function Home({
         {/* Hero Headline, Copy & CTA Buttons Below Team Visual */}
         <div className="relative z-10 w-full max-w-4xl mx-auto px-4 sm:px-6 text-center -mt-3 sm:-mt-5 lg:-mt-6">
 
-          <h1 className="font-heading font-bold text-3xl sm:text-5xl lg:text-6xl text-[#ffffff] tracking-tight leading-[1.12] mt-8">
+          <h1 className="font-heading font-bold text-3xl sm:text-5xl lg:text-6xl text-[#ffffff] tracking-tight leading-[1.12] mt-4 sm:mt-6">
             Fueling Skills, Igniting <span className="text-[#ff6100]">Careers</span>
           </h1>
 
