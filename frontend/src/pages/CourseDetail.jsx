@@ -21,9 +21,11 @@ import { fullProgramDetails, googleReviews, programDays } from '../data/coursesD
 import { ReviewAvatar } from './Home';
 
 function DetailCoverVisual({ day }) {
-  const [failed, setFailed] = useState(false);
+  const imageSrc = day.imageUrl || day.coverImage || '';
+  const [failedSrc, setFailedSrc] = useState(null);
+  const failed = !imageSrc || failedSrc === imageSrc;
 
-  if (failed || !day.coverImage) {
+  if (failed) {
     return (
       <div className="w-full h-full bg-[#000000] text-[#ffffff] p-6 flex flex-col justify-between select-none">
         <div className="flex items-center justify-between gap-2">
@@ -43,10 +45,10 @@ function DetailCoverVisual({ day }) {
 
   return (
     <img
-      src={day.coverImage}
+      src={imageSrc}
       alt={day.title}
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(imageSrc)}
       className="w-full h-full object-cover object-top block"
     />
   );
@@ -93,6 +95,7 @@ const whoShouldTakeList = [
 
 export default function CourseDetail({
   day,
+  courses = programDays,
   isProgramInCart,
   purchasedDayIds = [],
   onSelectDayForCart,
@@ -101,6 +104,7 @@ export default function CourseDetail({
   onViewDayDetails,
   onOpenPreview,
 }) {
+  const activeCourses = courses.length > 0 ? courses : programDays;
   const isPurchased = purchasedDayIds.includes(day.id);
   const [reviewsList, setReviewsList] = useState(() => googleReviews.slice(0, 4));
   const [ratingInput, setRatingInput] = useState(5);
@@ -112,7 +116,8 @@ export default function CourseDetail({
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [day.id]);
 
-  const dayPayload = { ...day, price: 199 };
+  const coursePrice = day.price ?? 199;
+  const dayPayload = { ...day, price: coursePrice };
 
   const sessionIncludes = [
     {
@@ -255,7 +260,7 @@ export default function CourseDetail({
               <div className="border-y border-[#e5e5e5] py-4 flex flex-wrap items-center justify-between gap-4 font-body">
                 <div className="flex items-baseline gap-2.5">
                   <span className="text-3xl sm:text-4xl font-extrabold text-[#ff6100]">
-                    ₹199
+                    ₹{coursePrice}
                   </span>
                   <span className="text-xs sm:text-sm font-medium text-[#525252]">
                     for this {day.dayLabel} session
@@ -285,7 +290,7 @@ export default function CourseDetail({
                     onClick={() => onSelectDayForCart(dayPayload)}
                     className="bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] font-body text-sm sm:text-base font-bold px-7 py-3.5 rounded-xl transition-colors cursor-pointer"
                   >
-                    Enroll @ ₹199
+                    Enroll @ ₹{coursePrice}
                   </button>
                 )}
 
@@ -652,7 +657,7 @@ export default function CourseDetail({
               Browse Other Program Days:
             </span>
             <div className="flex flex-wrap gap-2">
-              {programDays.map((item) => {
+              {activeCourses.map((item) => {
                 const isCurrent = item.id === day.id;
                 return (
                   <button

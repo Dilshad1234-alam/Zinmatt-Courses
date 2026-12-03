@@ -9,9 +9,11 @@ import { programDays } from '../data/coursesData';
 import { ProgramShowcaseSection } from './Home';
 
 function CatalogCoverVisual({ day }) {
-  const [failed, setFailed] = useState(false);
+  const imageSrc = day.imageUrl || day.coverImage || '';
+  const [failedSrc, setFailedSrc] = useState(null);
+  const failed = !imageSrc || failedSrc === imageSrc;
 
-  if (failed || !day.coverImage) {
+  if (failed) {
     return (
       <div className="w-full h-full bg-[#000000] text-[#ffffff] p-4 flex flex-col justify-between select-none">
         <div className="flex items-center justify-between gap-2">
@@ -31,17 +33,18 @@ function CatalogCoverVisual({ day }) {
 
   return (
     <img
-      src={day.coverImage}
+      src={imageSrc}
       alt={day.title}
       loading="lazy"
       decoding="async"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(imageSrc)}
       className="w-full h-full object-cover object-top scale-[1.018] origin-top block"
     />
   );
 }
 
 export default function Courses({
+  courses = programDays,
   searchQuery,
   onClearSearch,
   isProgramInCart,
@@ -53,22 +56,27 @@ export default function Courses({
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const activeCourses = useMemo(
+    () => (courses.length > 0 ? courses : programDays),
+    [courses]
+  );
 
   const filteredDays = useMemo(() => {
-    if (!normalizedQuery) return programDays;
-    return programDays.filter(
+    if (!normalizedQuery) return activeCourses;
+    return activeCourses.filter(
       (day) =>
         day.title.toLowerCase().includes(normalizedQuery) ||
         day.dayLabel.toLowerCase().includes(normalizedQuery) ||
         day.mentor.toLowerCase().includes(normalizedQuery) ||
-        day.topics.some((topic) => topic.toLowerCase().includes(normalizedQuery))
+        (day.topics || []).some((topic) => topic.toLowerCase().includes(normalizedQuery))
     );
-  }, [normalizedQuery]);
+  }, [normalizedQuery, activeCourses]);
 
   return (
     <main className="flex-1 bg-[#ffffff]">
-      {/* Top Interactive 9-Day Business & Career Program Showcase (Without Top Header) */}
+      {/* Top Interactive Program Showcase (Without Top Header) */}
       <ProgramShowcaseSection
+        courses={activeCourses}
         activeIndex={activeIndex}
         setActiveIndex={setActiveIndex}
         isProgramInCart={isProgramInCart}
@@ -103,7 +111,9 @@ export default function Courses({
         {filteredDays.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredDays.map((day) => {
-              const dayPayload = { ...day, price: 199 };
+              const coursePrice = day.price ?? 199;
+              const dayPayload = { ...day, price: coursePrice };
+              const idxInCourses = activeCourses.findIndex((c) => c.id === day.id);
               return (
                 <article
                   key={day.id}
@@ -132,7 +142,7 @@ export default function Courses({
                           </span>
                         </span>
                         <span className="text-sm font-extrabold text-[#ff6100] shrink-0">
-                          ₹199
+                          ₹{coursePrice}
                         </span>
                       </div>
 
@@ -151,7 +161,7 @@ export default function Courses({
                       </h3>
 
                       <p className="font-body text-[11px] font-semibold uppercase tracking-wider text-[#525252] mt-2">
-                        5 Practical Topics
+                        {(day.topics || []).length} Practical Topics
                       </p>
                       <ul className="mt-1.5 pt-1.5 border-t border-[#e5e5e5] space-y-1">
                         {day.topics.map((topic) => (
@@ -185,7 +195,7 @@ export default function Courses({
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveIndex(day.dayNumber - 1);
+                          if (idxInCourses >= 0) setActiveIndex(idxInCourses);
                           onOpenPreview?.(dayPayload);
                         }}
                         className="font-body text-xs sm:text-sm font-bold bg-[#000000] hover:bg-[#ff6100] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
@@ -197,12 +207,12 @@ export default function Courses({
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveIndex(day.dayNumber - 1);
+                          if (idxInCourses >= 0) setActiveIndex(idxInCourses);
                           onSelectDayForCart(dayPayload);
                         }}
                         className="font-body text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer"
                       >
-                        Enroll - ₹199
+                        Enroll - ₹{coursePrice}
                       </button>
                     )}
                   </div>

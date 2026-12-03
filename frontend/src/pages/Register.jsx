@@ -41,7 +41,7 @@ export default function Register({ onAuthSuccess }) {
     try {
       const data = await postGoogleCredential(googleResponse);
       loginWithAuthResponse(data);
-      navigate('/courses');
+      navigate(data.user?.role === 'admin' ? '/admin' : '/courses');
       onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to sign up with Google right now.'));
@@ -126,7 +126,7 @@ export default function Register({ onAuthSuccess }) {
         throw new Error(data.message || 'Invalid or expired OTP.');
       }
       loginWithAuthResponse(data);
-      navigate('/courses');
+      navigate(data.user?.role === 'admin' ? '/admin' : '/courses');
       onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to verify OTP right now.'));

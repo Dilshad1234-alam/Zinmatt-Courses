@@ -10,19 +10,12 @@ const {
   getBrevoConfig,
   sendBrevoEmail,
 } = require('../utils/sendEmail');
+const { getJwtSecret } = require('../middleware/authMiddleware');
 
 const ALL_DAY_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_TTL_MS = 600 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
-
-const getJwtSecret = () => {
-  const secret = String(process.env.JWT_SECRET || '').trim();
-  if (!secret) {
-    throw new Error('JWT_SECRET is not configured in Backend/.env.');
-  }
-  return secret;
-};
 
 const getGoogleClientId = () => {
   const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
@@ -136,22 +129,32 @@ const syncUserAccess = async (user) => {
     status: 'paid',
   });
 
+  const revokedSet = new Set(user.revokedCourses || []);
   const courseSet = new Set(user.purchasedCourses || []);
   let hasBundle = Boolean(user.hasFullBundle);
 
   for (const enrollment of paidEnrollments) {
     if (enrollment.purchaseType === 'bundle_9_day') {
-      hasBundle = true;
-      for (const id of ALL_DAY_IDS) courseSet.add(id);
+      for (const id of ALL_DAY_IDS) {
+        if (!revokedSet.has(id)) {
+          courseSet.add(id);
+        }
+      }
     }
     for (const dayId of enrollment.dayIds || []) {
-      courseSet.add(dayId);
+      if (!revokedSet.has(dayId)) {
+        courseSet.add(dayId);
+      }
     }
   }
 
   if (hasBundle) {
-    for (const id of ALL_DAY_IDS) courseSet.add(id);
-  } else if (courseSet.size === ALL_DAY_IDS.length) {
+    for (const id of ALL_DAY_IDS) {
+      if (!revokedSet.has(id)) {
+        courseSet.add(id);
+      }
+    }
+  } else if (courseSet.size === ALL_DAY_IDS.length && revokedSet.size === 0) {
     hasBundle = true;
   }
 
@@ -178,6 +181,7 @@ const formatUser = (user, access) => ({
   name: user.name,
   email: user.email,
   avatar: user.avatar || '',
+  role: user.role === 'admin' ? 'admin' : 'user',
   isEmailVerified: Boolean(user.isEmailVerified),
   hasGoogle: Boolean(user.googleId),
   purchasedCourses: access.purchasedCourses,
@@ -512,41 +516,6 @@ const login = async (req, res, next) => {
 };
 
 /**
- * Auth middleware for protected routes
- */
-const protect = async (req, res, next) => {
-  try {
-    const authHeader = String(req.headers?.authorization || '');
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-
-    if (!token) {
-      return res.status(401).json({
-        success: false,
-        message: 'Authentication required. Please log in.',
-      });
-    }
-
-    const decoded = jwt.verify(token, getJwtSecret());
-    const user = await User.findById(decoded.userId);
-
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: 'User account not found. Please log in again.',
-      });
-    }
-
-    req.user = user;
-    return next();
-  } catch {
-    return res.status(401).json({
-      success: false,
-      message: 'Session expired or invalid token. Please log in again.',
-    });
-  }
-};
-
-/**
  * GET /api/auth/me
  */
 const getMe = async (req, res, next) => {
@@ -566,6 +535,5 @@ module.exports = {
   sendRegisterOtp,
   verifyRegisterOtp,
   login,
-  protect,
   getMe,
 };

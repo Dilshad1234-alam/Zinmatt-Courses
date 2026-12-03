@@ -33,14 +33,29 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    role: {
+      type: String,
+      enum: ['user', 'admin'],
+      default: 'user',
+    },
     purchasedCourses: {
       type: [Number],
       default: [],
       validate: {
         validator: (ids) =>
           Array.isArray(ids) &&
-          ids.every((id) => Number.isInteger(id) && id >= 1 && id <= 9),
-        message: 'purchasedCourses must contain day numbers between 1 and 9',
+          ids.every((id) => Number.isInteger(id) && id >= 1),
+        message: 'purchasedCourses must contain positive integer day numbers',
+      },
+    },
+    revokedCourses: {
+      type: [Number],
+      default: [],
+      validate: {
+        validator: (ids) =>
+          Array.isArray(ids) &&
+          ids.every((id) => Number.isInteger(id) && id >= 1),
+        message: 'revokedCourses must contain positive integer day numbers',
       },
     },
     hasFullBundle: {

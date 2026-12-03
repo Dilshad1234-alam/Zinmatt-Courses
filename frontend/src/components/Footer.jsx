@@ -2,13 +2,14 @@ import { MessageCircle } from 'lucide-react';
 import { programDays } from '../data/coursesData';
 
 export default function Footer({
+  courses = programDays,
   onSelectDay,
   onOpenLogin,
   onOpenCounseling,
   onOpenLegal,
   onNavigate,
 }) {
-  const featuredDays = programDays.slice(0, 5);
+  const featuredDays = (courses.length > 0 ? courses : programDays).slice(0, 5);
 
   const handleNavClick = (e, target) => {
     e.preventDefault();

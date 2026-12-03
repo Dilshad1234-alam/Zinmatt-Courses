@@ -1,5 +1,5 @@
 const express = require('express');
-const { protect } = require('../controllers/authController');
+const { protect } = require('../middleware/authMiddleware');
 const {
   createOrder,
   verifyPayment,

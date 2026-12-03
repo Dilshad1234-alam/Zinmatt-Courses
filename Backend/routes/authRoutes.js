@@ -5,9 +5,9 @@ const {
   sendRegisterOtp,
   verifyRegisterOtp,
   login,
-  protect,
   getMe,
 } = require('../controllers/authController');
+const { protect } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 

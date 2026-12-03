@@ -1,7 +1,9 @@
 import { createContext, useContext } from 'react';
 
 const resolveApiOrigin = () => {
-  const configured = String(import.meta.env.VITE_API_BASE_URL || '')
+  const configured = String(
+    import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || ''
+  )
     .trim()
     .replace(/\/+$/, '')
     .replace(/\/api$/i, '');
@@ -24,6 +26,8 @@ const resolveApiOrigin = () => {
 export const API_ORIGIN = resolveApiOrigin();
 export const AUTH_API_BASE = `${API_ORIGIN}/api/auth`;
 export const PAYMENTS_API_BASE = `${API_ORIGIN}/api/payments`;
+export const ADMIN_API_BASE = `${API_ORIGIN}/api/admin`;
+export const COURSES_API_BASE = `${API_ORIGIN}/api/courses`;
 export const AUTH_TOKEN_KEY = 'zinmatt_auth_token';
 export const AUTH_USER_KEY = 'zinmatt_auth_user';
 export const PURCHASED_DAYS_KEY = 'zinmatt_purchased_days';
@@ -89,7 +93,7 @@ export const toDaySlugs = (user) => {
 
   for (const item of rawList) {
     const str = String(item).trim().toLowerCase();
-    const match = str.match(/^(?:day[-_]?)?([1-9])$/);
+    const match = str.match(/^(?:day[-_]?)?([1-9]\d*)$/);
     if (match) {
       slugSet.add(`day-${match[1]}`);
     }

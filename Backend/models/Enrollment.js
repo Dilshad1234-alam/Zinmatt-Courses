@@ -24,6 +24,15 @@ const enrollmentSchema = new mongoose.Schema(
       enum: ['single_day', 'bundle_9_day'],
       required: [true, 'Purchase type is required'],
     },
+    isBundle: {
+      type: Boolean,
+      default: false,
+    },
+    courseTitle: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     dayIds: {
       type: [Number],
       required: [true, 'At least one dayId is required'],
@@ -31,8 +40,8 @@ const enrollmentSchema = new mongoose.Schema(
         validator: (ids) =>
           Array.isArray(ids) &&
           ids.length > 0 &&
-          ids.every((id) => Number.isInteger(id) && id >= 1 && id <= 9),
-        message: 'dayIds must contain valid day numbers between 1 and 9',
+          ids.every((id) => Number.isInteger(id) && id >= 1),
+        message: 'dayIds must contain valid positive day numbers',
       },
     },
     amount: {

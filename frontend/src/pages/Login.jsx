@@ -26,7 +26,7 @@ export default function Login({ onAuthSuccess, onAfterLogout }) {
     try {
       const data = await postGoogleCredential(googleResponse);
       loginWithAuthResponse(data);
-      navigate('/courses');
+      navigate(data.user?.role === 'admin' ? '/admin' : '/courses');
       onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to sign in with Google right now.'));
@@ -62,7 +62,7 @@ export default function Login({ onAuthSuccess, onAfterLogout }) {
         throw new Error(data.message || 'Invalid email or password.');
       }
       loginWithAuthResponse(data);
-      navigate('/courses');
+      navigate(data.user?.role === 'admin' ? '/admin' : '/courses');
       onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to sign in right now.'));

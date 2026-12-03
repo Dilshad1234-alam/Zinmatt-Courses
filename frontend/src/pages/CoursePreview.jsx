@@ -38,118 +38,116 @@ const formatSeconds = (totalSeconds) => {
   return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
 };
 
-const buildDayModules = (day) => [
-  {
-    id: 'intro-setup',
-    title: 'Introduction & Environment Setup',
-    lessons: [
-      {
-        id: 'intro-overview',
-        title: `Introduction to ${day.shortTitle}`,
-        type: 'video',
-        duration: '06:20',
-        durationSec: 380,
-        summary: `Welcome to ${day.dayLabel} led by ${day.mentor}. Get the complete blueprint of ${day.shortTitle} and understand how this module fits into the 9-Day Business & Career Program.`,
-      },
-      {
-        id: 'mini-quiz-1',
-        title: 'Mini Quiz #1',
-        type: 'quiz',
-        duration: '2 Questions',
-        durationSec: 120,
-        question: `What is the primary outcome of mastering ${day.topics[0]} in ${day.dayLabel}?`,
-        options: [
-          `Build a repeatable workflow starting from ${day.topics[0]}`,
-          'Skip foundational strategy completely',
-          'Avoid real-world client or customer feedback',
-        ],
-        correctIdx: 0,
-        summary: 'Quick checkpoint to verify your grasp of the core foundation before moving forward.',
-      },
-      {
-        id: 'topic-1',
-        title: day.topics[0],
-        type: 'video',
-        duration: '14:15',
-        durationSec: 855,
-        summary: `Deep dive into "${day.topics[0]}" with live decision frameworks and actionable steps shared by ${day.mentor}.`,
-      },
-      {
-        id: 'topic-2',
-        title: day.topics[1],
-        type: 'video',
-        duration: '12:40',
-        durationSec: 760,
-        summary: `Hands-on walkthrough of "${day.topics[1]}" so you can execute without guesswork.`,
-      },
-      {
-        id: 'mini-quiz-2',
-        title: 'Mini Quiz #2',
-        type: 'quiz',
-        duration: '2 Questions',
-        durationSec: 120,
-        question: `Which step connects ${day.topics[0]} directly into execution?`,
-        options: [
-          `Structured implementation of ${day.topics[1]}`,
-          'Waiting indefinitely without publishing',
-          'Ignoring metrics and customer fit',
-        ],
-        correctIdx: 0,
-        summary: 'Reinforce what you covered in the opening lessons before diving into core execution.',
-      },
+const buildDayModules = (day) => {
+  const topics =
+    Array.isArray(day.topics) && day.topics.length > 0
+      ? day.topics
+      : [day.shortTitle || day.title];
+  const t0 = topics[0];
+  const t1 = topics[1] || t0;
+  const videoUrl = day.videoUrl || '';
+
+  const modules = [
+    {
+      id: 'intro-setup',
+      title: 'Introduction & Environment Setup',
+      lessons: [
+        {
+          id: 'intro-overview',
+          title: `Introduction to ${day.shortTitle || day.title}`,
+          type: 'video',
+          duration: '06:20',
+          durationSec: 380,
+          videoUrl,
+          summary: `Welcome to ${day.dayLabel} led by ${day.mentor}. Get the complete blueprint of ${day.shortTitle || day.title} and understand how this module fits into the program.`,
+        },
+        {
+          id: 'mini-quiz-1',
+          title: 'Mini Quiz #1',
+          type: 'quiz',
+          duration: '2 Questions',
+          durationSec: 120,
+          question: `What is the primary outcome of mastering ${t0} in ${day.dayLabel}?`,
+          options: [
+            `Build a repeatable workflow starting from ${t0}`,
+            'Skip foundational strategy completely',
+            'Avoid real-world client or customer feedback',
+          ],
+          correctIdx: 0,
+          summary: 'Quick checkpoint to verify your grasp of the core foundation before moving forward.',
+        },
+        {
+          id: 'topic-1',
+          title: t0,
+          type: 'video',
+          duration: '14:15',
+          durationSec: 855,
+          videoUrl,
+          summary: `Deep dive into "${t0}" with live decision frameworks and actionable steps shared by ${day.mentor}.`,
+        },
+      ],
+    },
+  ];
+
+  if (topics[1]) {
+    modules[0].lessons.push({
+      id: 'topic-2',
+      title: t1,
+      type: 'video',
+      duration: '12:40',
+      durationSec: 760,
+      videoUrl,
+      summary: `Hands-on walkthrough of "${t1}" so you can execute without guesswork.`,
+    });
+  }
+
+  modules[0].lessons.push({
+    id: 'mini-quiz-2',
+    title: 'Mini Quiz #2',
+    type: 'quiz',
+    duration: '2 Questions',
+    durationSec: 120,
+    question: `Which step connects ${t0} directly into execution?`,
+    options: [
+      `Structured implementation of ${t1}`,
+      'Waiting indefinitely without publishing',
+      'Ignoring metrics and customer fit',
     ],
-  },
-  {
-    id: 'module-2',
-    title: day.topics[2],
-    lessons: [
+    correctIdx: 0,
+    summary: 'Reinforce what you covered in the opening lessons before diving into core execution.',
+  });
+
+  topics.slice(2).forEach((topicTitle, idx) => {
+    const lessonList = [
       {
-        id: 'topic-3-video',
-        title: `${day.topics[2]} — Practical Breakdown`,
+        id: `topic-${idx + 3}-video`,
+        title: `${topicTitle} — Practical Breakdown`,
         type: 'video',
-        duration: '15:10',
-        durationSec: 910,
-        summary: `Step-by-step live demonstration covering "${day.topics[2]}" with clear templates and pricing/setup guidelines.`,
+        duration: '14:00',
+        durationSec: 840,
+        videoUrl,
+        summary: `Step-by-step live demonstration covering "${topicTitle}" with clear templates and practical workflows.`,
       },
-      {
+    ];
+    if (idx === 0) {
+      lessonList.push({
         id: 'assignment-1',
         title: 'Assignment 1: Action Sheet',
         type: 'assignment',
         duration: 'Worksheet',
         durationSec: 300,
-        summary: `Complete your practical implementation sheet for "${day.topics[2]}" and review your setup checklist before advancing.`,
-      },
-    ],
-  },
-  {
-    id: 'module-3',
-    title: day.topics[3],
-    lessons: [
-      {
-        id: 'topic-4-video',
-        title: `${day.topics[3]} — Growth & Workflow`,
-        type: 'video',
-        duration: '13:35',
-        durationSec: 815,
-        summary: `Learn how practitioners handle "${day.topics[3]}" consistently for client delivery or business growth.`,
-      },
-    ],
-  },
-  {
-    id: 'module-4',
-    title: day.topics[4],
-    lessons: [
-      {
-        id: 'topic-5-video',
-        title: `${day.topics[4]} — Execution & Wrap-Up`,
-        type: 'video',
-        duration: '11:50',
-        durationSec: 710,
-        summary: `Final wrap-up covering "${day.topics[4]}" and connecting ${day.dayLabel} with your next 9-Day roadmap steps.`,
-      },
-    ],
-  },
-];
+        summary: `Complete your practical implementation sheet for "${topicTitle}" and review your setup checklist before advancing.`,
+      });
+    }
+    modules.push({
+      id: `module-${idx + 2}`,
+      title: topicTitle,
+      lessons: lessonList,
+    });
+  });
+
+  return modules;
+};
 
 export default function CoursePreview({
   day,
@@ -652,11 +650,13 @@ export default function CoursePreview({
 
                 {/* Full-Stage Background Cover Image */}
                 <div className="absolute inset-0 bg-[#000000] overflow-hidden flex items-center">
-                  <img
-                    src={day.coverImage}
-                    alt={day.title}
-                    className="absolute inset-0 w-full h-full object-cover object-top"
-                  />
+                  {(day.imageUrl || day.coverImage) && (
+                    <img
+                      src={day.imageUrl || day.coverImage}
+                      alt={day.title}
+                      className="absolute inset-0 w-full h-full object-cover object-top"
+                    />
+                  )}
 
                   {/* Smooth Dark Readability Overlay */}
                   <div

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const Razorpay = require('razorpay');
 const Enrollment = require('../models/Enrollment');
 const User = require('../models/User');
+const Course = require('../models/Course');
 const {
   buildCourseConfirmationEmailTemplate,
   sendBrevoEmail,
@@ -21,6 +22,7 @@ const DAY_TITLES = {
 
 const SINGLE_DAY_PRICE_INR = 199;
 const BUNDLE_9_DAY_PRICE_INR = 999;
+const BUNDLE_COURSE_TITLE = 'Bundle Courses All';
 const ALL_DAY_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const VALID_PURCHASE_TYPES = new Set(['single_day', 'bundle_9_day']);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,12 +48,12 @@ const getRazorpayCredentials = () => {
 
 const parseDayNumber = (value) => {
   if (typeof value === 'number' && Number.isInteger(value)) {
-    return value >= 1 && value <= 9 ? value : null;
+    return value >= 1 ? value : null;
   }
 
   if (typeof value === 'string') {
     const trimmed = value.trim().toLowerCase();
-    const match = trimmed.match(/^(?:day[-_]?)?([1-9])$/);
+    const match = trimmed.match(/^(?:day[-_]?)?([1-9]\d*)$/);
     if (match) {
       return Number(match[1]);
     }
@@ -100,7 +102,7 @@ const resolvePurchaseDetails = (body = {}) => {
     for (const rawId of rawDayIds) {
       const parsed = parseDayNumber(rawId);
       if (!parsed) {
-        return { error: `Invalid dayId "${rawId}". Only days 1 through 9 are supported.` };
+        return { error: `Invalid dayId "${rawId}". Day numbers must be positive integers.` };
       }
       if (!parsedDayIds.includes(parsed)) {
         parsedDayIds.push(parsed);
@@ -110,30 +112,87 @@ const resolvePurchaseDetails = (body = {}) => {
   }
 
   const hasBundleItem =
-    Array.isArray(body.items) &&
-    body.items.some((item) => item && item.id === 'zinmatt-9-day-program');
+    body.isBundle === true ||
+    (Array.isArray(body.items) &&
+      body.items.some(
+        (item) =>
+          item &&
+          (item.id === 'zinmatt-9-day-program' || item.isBundle === true)
+      ));
 
-  const purchaseType =
-    rawType ||
-    (hasBundleItem || parsedDayIds.length === 9 ? 'bundle_9_day' : 'single_day');
+  const isBundlePurchase =
+    hasBundleItem ||
+    rawType === 'bundle_9_day' ||
+    (rawType !== 'single_day' && parsedDayIds.length >= ALL_DAY_IDS.length);
+
+  const purchaseType = isBundlePurchase ? 'bundle_9_day' : 'single_day';
 
   if (purchaseType === 'bundle_9_day') {
     const finalDayIds = parsedDayIds.length > 0 ? parsedDayIds : [...ALL_DAY_IDS];
     return {
       purchaseType: 'bundle_9_day',
+      isBundle: true,
+      courseTitle: BUNDLE_COURSE_TITLE,
       dayIds: finalDayIds,
       amount: BUNDLE_9_DAY_PRICE_INR,
     };
   }
 
   if (parsedDayIds.length === 0) {
-    return { error: 'At least one valid dayId (1-9) is required for single_day purchases.' };
+    return { error: 'At least one valid dayId is required for single_day purchases.' };
   }
 
   return {
     purchaseType: 'single_day',
+    isBundle: false,
     dayIds: parsedDayIds,
     amount: parsedDayIds.length * SINGLE_DAY_PRICE_INR,
+  };
+};
+
+const applyLiveCoursePricing = async (purchase) => {
+  if (!purchase || purchase.error) {
+    return purchase;
+  }
+
+  if (purchase.isBundle || purchase.purchaseType === 'bundle_9_day') {
+    const activeCourses = await Course.find(
+      { isActive: true },
+      { dayNumber: 1 }
+    ).lean();
+    const activeDayIds = activeCourses
+      .map((c) => c.dayNumber)
+      .filter((n) => Number.isInteger(n) && n >= 1);
+    const mergedBundleDays = Array.from(
+      new Set([...ALL_DAY_IDS, ...(purchase.dayIds || []), ...activeDayIds])
+    ).sort((a, b) => a - b);
+
+    return {
+      ...purchase,
+      purchaseType: 'bundle_9_day',
+      isBundle: true,
+      courseTitle: BUNDLE_COURSE_TITLE,
+      dayIds: mergedBundleDays,
+      amount: BUNDLE_9_DAY_PRICE_INR,
+    };
+  }
+
+  const dbCourses = await Course.find(
+    { dayNumber: { $in: purchase.dayIds } },
+    { dayNumber: 1, price: 1, title: 1 }
+  ).lean();
+
+  if (!dbCourses.length) return purchase;
+
+  const priceMap = new Map(dbCourses.map((c) => [c.dayNumber, c.price]));
+  const total = purchase.dayIds.reduce((sum, id) => {
+    const p = priceMap.get(id);
+    return sum + (typeof p === 'number' && p >= 0 ? p : SINGLE_DAY_PRICE_INR);
+  }, 0);
+
+  return {
+    ...purchase,
+    amount: total > 0 ? total : purchase.amount,
   };
 };
 
@@ -173,10 +232,11 @@ const createOrder = async (req, res, next) => {
       return res.status(400).json({ message: customer.error });
     }
 
-    const purchase = resolvePurchaseDetails(req.body);
-    if (purchase.error) {
-      return res.status(400).json({ message: purchase.error });
+    const resolved = resolvePurchaseDetails(req.body);
+    if (resolved.error) {
+      return res.status(400).json({ message: resolved.error });
     }
+    const purchase = await applyLiveCoursePricing(resolved);
 
     const credentials = getRazorpayCredentials();
     if (credentials.error) {
@@ -198,6 +258,7 @@ const createOrder = async (req, res, next) => {
         phone: customer.phone,
         email: customer.email,
         purchaseType: purchase.purchaseType,
+        isBundle: String(Boolean(purchase.isBundle)),
         dayIds: purchase.dayIds.join(','),
       },
     });
@@ -210,6 +271,8 @@ const createOrder = async (req, res, next) => {
       keyId: credentials.keyId,
       dayIds: purchase.dayIds,
       purchaseType: purchase.purchaseType,
+      isBundle: Boolean(purchase.isBundle),
+      courseTitle: purchase.isBundle ? BUNDLE_COURSE_TITLE : undefined,
     });
   } catch (err) {
     next(err);
@@ -243,10 +306,11 @@ const verifyPayment = async (req, res, next) => {
       return res.status(400).json({ success: false, message: customer.error });
     }
 
-    const purchase = resolvePurchaseDetails(req.body);
-    if (purchase.error) {
-      return res.status(400).json({ success: false, message: purchase.error });
+    const resolved = resolvePurchaseDetails(req.body);
+    if (resolved.error) {
+      return res.status(400).json({ success: false, message: resolved.error });
     }
+    const purchase = await applyLiveCoursePricing(resolved);
 
     const credentials = getRazorpayCredentials();
     if (credentials.error) {
@@ -271,6 +335,14 @@ const verifyPayment = async (req, res, next) => {
       .trim()
       .toLowerCase();
 
+    const isBundleOrder =
+      Boolean(purchase.isBundle) || purchase.purchaseType === 'bundle_9_day';
+    const resolvedCourseTitle = isBundleOrder
+      ? BUNDLE_COURSE_TITLE
+      : purchase.dayIds
+          .map((id) => DAY_TITLES[id] || `Day ${id} Session`)
+          .join(', ');
+
     let enrollment = await Enrollment.findOne({ razorpayPaymentId });
     let isNewEnrollment = false;
     if (!enrollment) {
@@ -279,6 +351,8 @@ const verifyPayment = async (req, res, next) => {
         phone: customer.phone,
         email: accountEmail,
         purchaseType: purchase.purchaseType,
+        isBundle: isBundleOrder,
+        courseTitle: resolvedCourseTitle,
         dayIds: purchase.dayIds,
         amount: purchase.amount,
         razorpayOrderId,
@@ -294,28 +368,40 @@ const verifyPayment = async (req, res, next) => {
       status: 'paid',
     }).sort({ createdAt: -1 });
 
-    const purchasedDayIds = collectUniquePurchasedDays(paidEnrollments);
+    const userDoc = await User.findOne({ email: accountEmail });
+    const revokedSet = new Set(userDoc?.revokedCourses || []);
+    const paidDayIds = collectUniquePurchasedDays(paidEnrollments).filter(
+      (id) => !revokedSet.has(id) || purchase.dayIds.includes(id)
+    );
+    const mergedSet = new Set([...(userDoc?.purchasedCourses || []), ...paidDayIds]);
+    for (const newlyBought of purchase.dayIds) {
+      mergedSet.add(newlyBought);
+      revokedSet.delete(newlyBought);
+    }
+    const purchasedDayIds = Array.from(mergedSet).sort((a, b) => a - b);
     const hasFullBundle =
-      purchasedDayIds.length === ALL_DAY_IDS.length ||
-      paidEnrollments.some((item) => item.purchaseType === 'bundle_9_day');
+      isBundleOrder ||
+      Boolean(userDoc?.hasFullBundle) ||
+      purchasedDayIds.length >= ALL_DAY_IDS.length ||
+      paidEnrollments.some(
+        (item) =>
+          (item.isBundle || item.purchaseType === 'bundle_9_day') &&
+          revokedSet.size === 0
+      );
 
     await User.findOneAndUpdate(
       { email: accountEmail },
       {
         $set: {
           purchasedCourses: purchasedDayIds,
+          revokedCourses: Array.from(revokedSet).sort((a, b) => a - b),
           hasFullBundle,
         },
       }
     );
 
     if (isNewEnrollment) {
-      const courseTitle =
-        purchase.purchaseType === 'bundle_9_day'
-          ? 'Zinmatt 9-Day Business & Career Program Bundle'
-          : purchase.dayIds
-              .map((id) => DAY_TITLES[id] || `Day ${id} Session`)
-              .join(', ');
+      const courseTitle = resolvedCourseTitle;
       const frontendBase = String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(
         /\/+$/,
         ''
@@ -368,11 +454,21 @@ const getUserPurchases = async (req, res, next) => {
       status: 'paid',
     }).sort({ createdAt: -1 });
 
-    const purchasedDayIds = collectUniquePurchasedDays(enrollments);
+    const revokedSet = new Set(req.user?.revokedCourses || []);
+    const paidFromEnrollments = collectUniquePurchasedDays(enrollments).filter(
+      (id) => !revokedSet.has(id)
+    );
+    const mergedSet = new Set([
+      ...(Array.isArray(req.user?.purchasedCourses) ? req.user.purchasedCourses : []),
+      ...paidFromEnrollments,
+    ]);
+    for (const revokedId of revokedSet) {
+      mergedSet.delete(revokedId);
+    }
+    const purchasedDayIds = Array.from(mergedSet).sort((a, b) => a - b);
     const hasFullBundle =
       Boolean(req.user?.hasFullBundle) ||
-      purchasedDayIds.length === ALL_DAY_IDS.length ||
-      enrollments.some((item) => item.purchaseType === 'bundle_9_day');
+      (purchasedDayIds.length === ALL_DAY_IDS.length && revokedSet.size === 0);
 
     return res.status(200).json({
       success: true,
@@ -409,13 +505,17 @@ const getCoursePreviewAccess = async (req, res, next) => {
       });
     }
 
+    const revokedByAdmin =
+      Array.isArray(user.revokedCourses) && user.revokedCourses.includes(dayNum);
+
     const ownsViaUserDoc =
-      Boolean(user.hasFullBundle) ||
-      (Array.isArray(user.purchasedCourses) && user.purchasedCourses.includes(dayNum));
+      !revokedByAdmin &&
+      (Boolean(user.hasFullBundle) ||
+        (Array.isArray(user.purchasedCourses) && user.purchasedCourses.includes(dayNum)));
 
     let hasAccess = ownsViaUserDoc;
 
-    if (!hasAccess) {
+    if (!hasAccess && !revokedByAdmin) {
       const enrollment = await Enrollment.findOne({
         email: user.email,
         status: 'paid',
@@ -432,12 +532,20 @@ const getCoursePreviewAccess = async (req, res, next) => {
       });
     }
 
+    const courseDoc = await Course.findOne(
+      { dayNumber: dayNum },
+      { title: 1, videoUrl: 1, previewUrl: 1, imageUrl: 1, coverImage: 1 }
+    ).lean();
+
     return res.status(200).json({
       success: true,
       hasAccess: true,
       dayId: dayNum,
       daySlug: `day-${dayNum}`,
-      title: DAY_TITLES[dayNum] || `Day ${dayNum}`,
+      title: courseDoc?.title || DAY_TITLES[dayNum] || `Day ${dayNum}`,
+      videoUrl: courseDoc?.videoUrl || '',
+      previewUrl: courseDoc?.previewUrl || `/preview/day-${dayNum}`,
+      imageUrl: courseDoc?.imageUrl || courseDoc?.coverImage || '',
     });
   } catch (err) {
     next(err);

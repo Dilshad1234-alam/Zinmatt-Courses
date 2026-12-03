@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Search,
   ShoppingCart,
@@ -23,9 +24,18 @@ export default function Navbar({
     onNavigate?.('/courses');
   };
 
-  const navLinks = [{ label: 'Courses', target: '/courses' }];
+  const navLinks = [
+    { label: 'Courses', target: '/courses' },
+    ...(authUser?.role === 'admin' ? [{ label: 'Admin', target: '/admin' }] : []),
+  ];
 
   const handleNavClick = (e, target) => {
+    setMobileMenuOpen(false);
+    if (target === '/admin') {
+      e.stopPropagation();
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      return;
+    }
     e.preventDefault();
     onNavigate?.(target);
   };
@@ -84,9 +94,9 @@ export default function Navbar({
               {navLinks.map((link) => {
                 const isActive = currentPath === link.target;
                 return (
-                  <a
+                  <Link
                     key={link.target}
-                    href={link.target}
+                    to={link.target}
                     onClick={(e) => handleNavClick(e, link.target)}
                     className={`font-body text-sm font-semibold transition-colors ${
                       isActive
@@ -95,7 +105,7 @@ export default function Navbar({
                     }`}
                   >
                     {link.label}
-                  </a>
+                  </Link>
                 );
               })}
             </nav>
@@ -168,13 +178,10 @@ export default function Navbar({
             {navLinks.map((link) => {
               const isActive = currentPath === link.target;
               return (
-                <a
+                <Link
                   key={link.target}
-                  href={link.target}
-                  onClick={(e) => {
-                    setMobileMenuOpen(false);
-                    handleNavClick(e, link.target);
-                  }}
+                  to={link.target}
+                  onClick={(e) => handleNavClick(e, link.target)}
                   className={`block font-body text-sm font-semibold py-1.5 ${
                     isActive
                       ? 'text-[#ff6100]'
@@ -182,7 +189,7 @@ export default function Navbar({
                   }`}
                 >
                   {link.label}
-                </a>
+                </Link>
               );
             })}
             <button

@@ -111,9 +111,9 @@ function DayCoverVisual({
   className = 'w-full h-full object-cover object-top block',
   eager = false,
 }) {
-  const imageSrc = day.coverImage || day.image;
+  const imageSrc = day.imageUrl || day.coverImage || day.image || '';
   const [failedSrc, setFailedSrc] = useState(null);
-  const imgFailed = failedSrc === imageSrc;
+  const imgFailed = !imageSrc || failedSrc === imageSrc;
 
   if (imgFailed) {
     return (
@@ -206,6 +206,7 @@ const getArcSlotStyle = (diff) => {
 };
 
 export function ProgramShowcaseSection({
+  courses = programDays,
   activeIndex,
   setActiveIndex,
   isProgramInCart,
@@ -213,10 +214,12 @@ export function ProgramShowcaseSection({
   onViewDayDetails,
   showHeader = true,
 }) {
-  const selectedDay = programDays[activeIndex] || programDays[0];
+  const activeCourses = courses.length > 0 ? courses : programDays;
+  const safeIndex = activeIndex < activeCourses.length ? activeIndex : 0;
+  const selectedDay = activeCourses[safeIndex] || activeCourses[0];
 
   const handleStepArc = (direction) => {
-    setActiveIndex((prev) => (prev + direction + programDays.length) % programDays.length);
+    setActiveIndex((prev) => (prev + direction + activeCourses.length) % activeCourses.length);
   };
 
   return (
@@ -245,7 +248,7 @@ export function ProgramShowcaseSection({
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#e5e5e5]">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="bg-[#ff6100] text-[#ffffff] font-body text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full">
-                  {selectedDay.dayLabel} OF 9
+                  {selectedDay.dayLabel} OF {activeCourses.length}
                 </span>
                 <span className="font-body text-xs font-semibold text-[#000000] bg-[#ffffff] border border-[#e5e5e5] px-3 py-1 rounded-full inline-flex items-center gap-1.5">
                   <UserCheck className="w-3.5 h-3.5 text-[#ff6100]" />
@@ -299,11 +302,11 @@ export function ProgramShowcaseSection({
             {/* Quick Day Selector Pills (Day 1 - Day 9) */}
             <div className="mt-4 pt-3 border-t border-[#e5e5e5]">
               <p className="font-body text-[11px] font-bold uppercase tracking-wider text-[#525252] mb-2">
-                Jump to Any Day (Day 1 – Day 9)
+                Jump to Any Day (1 – {activeCourses.length})
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {programDays.map((day, idx) => {
-                  const isCurrent = idx === activeIndex;
+                {activeCourses.map((day, idx) => {
+                  const isCurrent = idx === safeIndex;
                   return (
                     <button
                       key={day.id}
@@ -364,9 +367,9 @@ export function ProgramShowcaseSection({
           {/* RIGHT COLUMN: Clean 5-Card Interactive Curved Overlapping Deck (Taller Cards, No Clipping) */}
           <div className="lg:col-span-7 order-1 lg:order-2 flex flex-col items-center overflow-visible">
             <div className="arc-stage relative w-full overflow-visible h-[410px] sm:h-[450px] md:h-[480px] flex items-center justify-center">
-              {programDays.map((day, idx) => {
-                const total = programDays.length;
-                let diff = (idx - activeIndex + total) % total;
+              {activeCourses.map((day, idx) => {
+                const total = activeCourses.length;
+                let diff = (idx - safeIndex + total) % total;
                 if (diff > total / 2) diff -= total;
 
                 const isVisible = Math.abs(diff) <= 2;
@@ -434,8 +437,8 @@ export function ProgramShowcaseSection({
               </button>
 
               <span className="font-body text-xs sm:text-sm font-medium text-[#525252] bg-[#ffffff] border border-[#e5e5e5] px-4 py-1.5 rounded-full">
-                <strong className="text-[#000000] font-bold">{activeIndex + 1}</strong> /{' '}
-                {programDays.length} • Click any card to inspect
+                <strong className="text-[#000000] font-bold">{safeIndex + 1}</strong> /{' '}
+                {activeCourses.length} • Click any card to inspect
               </span>
 
               <button
@@ -480,6 +483,7 @@ const loadRazorpayScript = () =>
 
 export function InlineModal({
   modalState,
+  courses = programDays,
   onClose,
   cartItems,
   onRemoveFromCart,
@@ -507,7 +511,12 @@ export function InlineModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const cartTotal = cartItems.reduce((sum, item) => sum + item.price, 0);
+  const isBundleInCart = cartItems.some(
+    (item) => item.id === fullProgramDetails.id || item.isBundle === true
+  );
+  const cartTotal = isBundleInCart
+    ? fullProgramDetails.price
+    : cartItems.reduce((sum, item) => sum + (item.price ?? 199), 0);
 
   const handleRazorpayCheckout = async (e) => {
     e.preventDefault();
@@ -536,9 +545,11 @@ export function InlineModal({
       return;
     }
 
-    const orderedDayIds = cartItems.some((item) => item.id === fullProgramDetails.id)
-      ? programDays.map((dayItem) => dayItem.id)
+    const activeCourseList = courses.length > 0 ? courses : programDays;
+    const orderedDayIds = isBundleInCart
+      ? activeCourseList.map((dayItem) => dayItem.id)
       : cartItems.map((item) => item.id);
+    const resolvedPurchaseType = isBundleInCart ? 'bundle_9_day' : 'single_day';
 
     setIsPaying(true);
     try {
@@ -556,6 +567,8 @@ export function InlineModal({
         body: JSON.stringify({
           amount: cartTotal,
           currency: 'INR',
+          purchaseType: resolvedPurchaseType,
+          isBundle: isBundleInCart,
           dayIds: orderedDayIds,
           items: cartItems,
           fullName: cleanName,
@@ -634,6 +647,9 @@ export function InlineModal({
                 razorpay_order_id: razorpayResponse.razorpay_order_id,
                 razorpay_payment_id: razorpayResponse.razorpay_payment_id,
                 razorpay_signature: razorpayResponse.razorpay_signature,
+                purchaseType: resolvedPurchaseType,
+                isBundle: isBundleInCart,
+                items: cartItems,
                 dayIds: orderedDayIds,
                 email: cleanEmail,
                 fullName: cleanName,
@@ -659,7 +675,9 @@ export function InlineModal({
             onClearCart();
             setCheckoutDone(true);
           } catch (err) {
-            setPaymentError(err?.message || 'Payment verification failed. Please contact support.');
+            setPaymentError(
+              formatRequestError(err, 'Payment verification failed. Please contact support.')
+            );
           } finally {
             setIsPaying(false);
           }
@@ -834,9 +852,10 @@ export function InlineModal({
                     <button
                       type="button"
                       onClick={() => {
+                        const activeCourses = courses.length > 0 ? courses : programDays;
                         const targetDay =
-                          programDays.find((d) => d.id === purchasedDayIdForPreview) ||
-                          programDays[0];
+                          activeCourses.find((d) => d.id === purchasedDayIdForPreview) ||
+                          activeCourses[0];
                         onClose();
                         onOpenPreview?.(targetDay);
                       }}
@@ -1152,6 +1171,7 @@ function HeroTeamVisual() {
 }
 
 export default function Home({
+  courses = programDays,
   filteredDays,
   totalDaysCount,
   searchQuery,
@@ -1168,7 +1188,8 @@ export default function Home({
   const [activeIndex, setActiveIndex] = useState(0);
   const [openFaqIndex, setOpenFaqIndex] = useState(null);
   const [isReviewsPaused, setIsReviewsPaused] = useState(false);
-  const selectedDay = programDays[activeIndex] || programDays[0];
+  const activeCourses = courses.length > 0 ? courses : programDays;
+  const selectedDay = activeCourses[activeIndex] || activeCourses[0];
   const reviewsTrackRef = useRef(null);
   const manualScrollUntilRef = useRef(0);
 
@@ -1305,6 +1326,7 @@ export default function Home({
 
       {/* 2. INTERACTIVE 9-DAY PROGRAM SHOWCASE (#bundle) */}
       <ProgramShowcaseSection
+        courses={activeCourses}
         activeIndex={activeIndex}
         setActiveIndex={setActiveIndex}
         isProgramInCart={isProgramInCart}
@@ -1347,7 +1369,9 @@ export default function Home({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredDays.map((day) => {
                 const isSelectedInArc = day.id === selectedDay.id;
-                const dayPayload = { ...day, price: 199 };
+                const coursePrice = day.price ?? 199;
+                const dayPayload = { ...day, price: coursePrice };
+                const idxInCourses = activeCourses.findIndex((c) => c.id === day.id);
                 return (
                   <article
                     key={day.id}
@@ -1380,7 +1404,7 @@ export default function Home({
                             </span>
                           </span>
                           <span className="font-body text-sm font-extrabold text-[#ff6100] shrink-0">
-                            ₹199
+                            ₹{coursePrice}
                           </span>
                         </div>
 
@@ -1429,7 +1453,7 @@ export default function Home({
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveIndex(day.dayNumber - 1);
+                              if (idxInCourses >= 0) setActiveIndex(idxInCourses);
                               onOpenPreview?.(dayPayload);
                             }}
                             className="font-body text-xs font-semibold bg-[#000000] hover:bg-[#ff6100] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1.5"
@@ -1441,12 +1465,12 @@ export default function Home({
                           <button
                             type="button"
                             onClick={() => {
-                              setActiveIndex(day.dayNumber - 1);
+                              if (idxInCourses >= 0) setActiveIndex(idxInCourses);
                               onSelectDayForCart(dayPayload);
                             }}
                             className="font-body text-xs font-semibold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
                           >
-                            Enroll @ ₹199
+                            Enroll @ ₹{coursePrice}
                           </button>
                         )}
                       </div>

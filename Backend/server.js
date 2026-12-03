@@ -4,6 +4,8 @@ const dotenv = require('dotenv');
 const connectDB = require('./config/db');
 const paymentRoutes = require('./routes/paymentRoutes');
 const authRoutes = require('./routes/authRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const courseRoutes = require('./routes/courseRoutes');
 
 dotenv.config();
 
@@ -55,6 +57,8 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/payments', paymentRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/courses', courseRoutes);
 
 app.use((err, _req, res, _next) => {
   const statusCode = err.statusCode || err.status || 500;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AUTH_API_BASE,
   AUTH_TOKEN_KEY,
@@ -33,15 +33,17 @@ const readStoredUser = () => {
 export default function AuthProvider({ children }) {
   const [token, setToken] = useState(readStoredToken);
   const [user, setUser] = useState(readStoredUser);
-  const [authLoading, setAuthLoading] = useState(false);
+  const [authLoading, setAuthLoading] = useState(() => Boolean(readStoredToken()));
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
   const [pendingEnrollTarget, setPendingEnrollTarget] = useState(null);
-  const didInitialRefreshRef = useRef(false);
 
   const applySession = useCallback((nextToken, nextUser) => {
     setToken(nextToken || '');
     setUser(nextUser || null);
+    if (!nextToken) {
+      setAuthLoading(false);
+    }
 
     try {
       // Never persist global unauthenticated purchase state across sessions/users
@@ -111,28 +113,39 @@ export default function AuthProvider({ children }) {
   );
 
   useEffect(() => {
-    if (didInitialRefreshRef.current || !token) return undefined;
-    didInitialRefreshRef.current = true;
-    let cancelled = false;
+    if (!token) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+    let active = true;
 
     fetch(`${AUTH_API_BASE}/me`, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
     })
       .then(async (res) => {
-        if (cancelled) return;
+        if (!active) return;
         if (res.status === 401) {
           applySession('', null);
           return;
         }
         const data = await res.json().catch(() => ({}));
-        if (!cancelled && res.ok && data.user) {
+        if (active && res.ok && data.user) {
           applySession(token, data.user);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+        if (active) setAuthLoading(false);
+      });
 
     return () => {
-      cancelled = true;
+      active = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
   }, [token, applySession]);
 

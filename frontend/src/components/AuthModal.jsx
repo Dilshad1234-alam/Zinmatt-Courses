@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, LogOut, Mail, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, LogOut, Mail, Shield, X } from 'lucide-react';
 import {
   AUTH_API_BASE,
   formatRequestError,
@@ -13,6 +14,7 @@ import {
 } from './AuthCardParts';
 
 function AuthModalBody({ initialMode, onClose, onAuthSuccess, onAfterLogout }) {
+  const navigate = useNavigate();
   const { user, loginWithAuthResponse, logout } = useAuth();
   const [mode, setMode] = useState(initialMode);
   const [method, setMethod] = useState('options');
@@ -226,13 +228,27 @@ function AuthModalBody({ initialMode, onClose, onAuthSuccess, onAfterLogout }) {
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer"
-          >
-            Continue Learning
-          </button>
+          {user.role === 'admin' ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                navigate('/admin');
+              }}
+              className="flex-1 inline-flex items-center justify-center gap-2 font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer"
+            >
+              <Shield className="w-4 h-4" />
+              <span>Admin Dashboard</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer"
+            >
+              Continue Learning
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
