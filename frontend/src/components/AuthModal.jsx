@@ -12,7 +12,7 @@ import {
   PasswordInput,
 } from './AuthCardParts';
 
-function AuthModalBody({ initialMode, onClose }) {
+function AuthModalBody({ initialMode, onClose, onAuthSuccess, onAfterLogout }) {
   const { user, loginWithAuthResponse, logout } = useAuth();
   const [mode, setMode] = useState(initialMode);
   const [method, setMethod] = useState('options');
@@ -35,20 +35,15 @@ function AuthModalBody({ initialMode, onClose }) {
     return () => window.clearTimeout(timer);
   }, [resendTimer]);
 
-  const handleGoogleSuccess = async (credentialResponse) => {
-    const credential = credentialResponse?.credential;
-    if (!credential) {
-      setError('Google did not return a credential. Please try again.');
-      return;
-    }
-
+  const handleGoogleSuccess = async (googleResponse) => {
     setError('');
     setNotice('');
     setSubmitting(true);
     try {
-      const data = await postGoogleCredential(credential);
+      const data = await postGoogleCredential(googleResponse);
       loginWithAuthResponse(data);
       onClose();
+      onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to sign in with Google right now.'));
     } finally {
@@ -133,6 +128,7 @@ function AuthModalBody({ initialMode, onClose }) {
       }
       loginWithAuthResponse(data);
       onClose();
+      onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to sign in right now.'));
     } finally {
@@ -164,6 +160,7 @@ function AuthModalBody({ initialMode, onClose }) {
       }
       loginWithAuthResponse(data);
       onClose();
+      onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to verify OTP right now.'));
     } finally {
@@ -192,34 +189,34 @@ function AuthModalBody({ initialMode, onClose }) {
 
   if (user) {
     return (
-      <div className="space-y-4">
-        <div className="flex items-center gap-3 pr-7">
+      <div className="space-y-5">
+        <div className="flex items-center gap-3.5 pr-8">
           {user.avatar ? (
             <img
               src={user.avatar}
               alt={user.name}
-              className="w-10 h-10 rounded-full object-cover border border-[#e5e5e5]"
+              className="w-12 h-12 rounded-full object-cover border border-[#e5e5e5]"
             />
           ) : (
-            <span className="w-10 h-10 rounded-full bg-[#ff6100] text-[#ffffff] font-heading font-bold text-base flex items-center justify-center shrink-0">
+            <span className="w-12 h-12 rounded-full bg-[#ff6100] text-[#ffffff] font-heading font-bold text-lg flex items-center justify-center shrink-0">
               {(user.name || 'S').charAt(0).toUpperCase()}
             </span>
           )}
           <div className="min-w-0">
-            <h3 className="font-heading font-bold text-lg text-[#000000] truncate">
+            <h3 className="font-heading font-bold text-xl text-[#000000] truncate">
               {user.name}
             </h3>
-            <span className="block font-body text-xs text-[#525252] truncate">
+            <span className="block font-body text-sm text-[#525252] truncate">
               {user.email}
             </span>
           </div>
         </div>
 
-        <div className="bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl p-3.5 font-body">
-          <span className="block text-[11px] font-bold uppercase tracking-wider text-[#ff6100]">
+        <div className="bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl p-4 font-body">
+          <span className="block text-xs font-bold uppercase tracking-wider text-[#ff6100]">
             Enrolled Access
           </span>
-          <span className="block text-xs sm:text-sm text-[#000000] font-semibold mt-1">
+          <span className="block text-sm text-[#000000] font-semibold mt-1">
             {user.hasFullBundle
               ? 'Full 9-Day Business & Career Bundle Unlocked'
               : (user.purchasedCourses?.length || 0) > 0
@@ -228,11 +225,11 @@ function AuthModalBody({ initialMode, onClose }) {
           </span>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2.5">
+        <div className="flex flex-col sm:flex-row gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 font-body text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-2.5 rounded-lg transition-colors cursor-pointer"
+            className="flex-1 font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer"
           >
             Continue Learning
           </button>
@@ -240,11 +237,12 @@ function AuthModalBody({ initialMode, onClose }) {
             type="button"
             onClick={() => {
               logout();
+              onAfterLogout?.();
               setMethod('options');
               setError('');
               setNotice('');
             }}
-            className="inline-flex items-center justify-center gap-1.5 font-body text-xs sm:text-sm font-semibold border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 font-body text-sm font-semibold border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] px-5 py-3 rounded-lg transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
             <span>Sign Out</span>
@@ -277,14 +275,14 @@ function AuthModalBody({ initialMode, onClose }) {
 
   if (method === 'options') {
     return (
-      <div className="space-y-4">
+      <div className="space-y-5">
         <div className="text-center pt-1">
           <img
             src="/favicon.png?v=2"
             alt="Zinmatt Courses"
-            className="w-9 h-9 rounded-lg object-contain mx-auto mb-2.5"
+            className="w-11 h-11 rounded-lg object-contain mx-auto mb-3"
           />
-          <h3 className="font-heading font-bold text-xl text-[#000000]">
+          <h3 className="font-heading font-bold text-2xl text-[#000000]">
             {isSignup ? 'Create Account' : 'Log in to Zinmatt Courses'}
           </h3>
         </div>
@@ -292,16 +290,19 @@ function AuthModalBody({ initialMode, onClose }) {
         {error && (
           <div
             role="alert"
-            className="font-body text-xs font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3 py-2"
+            className="font-body text-xs sm:text-sm font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3.5 py-2.5"
           >
             {error}
           </div>
         )}
 
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <AuthGoogleButton
-            text={isSignup ? 'signup_with' : 'continue_with'}
             disabled={submitting}
+            onStart={() => {
+              setError('');
+              setNotice('');
+            }}
             onSuccess={handleGoogleSuccess}
             onError={(msg) => setError(msg)}
           />
@@ -314,14 +315,14 @@ function AuthModalBody({ initialMode, onClose }) {
               setNotice('');
               setMethod('email');
             }}
-            className="w-full font-body text-xs sm:text-sm font-semibold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-2.5 px-4 rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2"
+            className="w-full font-body text-sm font-semibold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-3 px-4 rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2"
           >
             <Mail className="w-4 h-4 shrink-0" />
             <span>Continue with email</span>
           </button>
         </div>
 
-        <div className="text-center font-body text-xs text-[#525252] pt-0.5">
+        <div className="text-center font-body text-sm text-[#525252] pt-1">
           {isSignup ? 'Already have an account? ' : "Don't have an account? "}
           <button
             type="button"
@@ -336,7 +337,7 @@ function AuthModalBody({ initialMode, onClose }) {
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <button
         type="button"
         onClick={() => {
@@ -345,37 +346,37 @@ function AuthModalBody({ initialMode, onClose }) {
           setMethod('options');
         }}
         aria-label="Back to options"
-        className="inline-flex items-center gap-1 font-body text-xs font-semibold text-[#525252] hover:text-[#ff6100] cursor-pointer"
+        className="inline-flex items-center gap-1 font-body text-xs sm:text-sm font-semibold text-[#525252] hover:text-[#ff6100] cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back</span>
       </button>
 
-      <h3 className="font-heading font-bold text-xl text-[#000000]">
+      <h3 className="font-heading font-bold text-2xl text-[#000000]">
         {isSignup ? 'Create Account' : 'Log in with Email'}
       </h3>
 
       {error && (
         <div
           role="alert"
-          className="font-body text-xs font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3 py-2"
+          className="font-body text-xs sm:text-sm font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3.5 py-2.5"
         >
           {error}
         </div>
       )}
 
       {notice && (
-        <div className="font-body text-xs font-medium text-[#000000] bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2">
+        <div className="font-body text-xs sm:text-sm font-medium text-[#000000] bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5">
           {notice}
         </div>
       )}
 
-      <form onSubmit={handleEmailSubmit} className="space-y-3">
+      <form onSubmit={handleEmailSubmit} className="space-y-4">
         {isSignup && (
           <div>
             <label
               htmlFor="modal-register-name"
-              className="block font-body text-xs font-semibold text-[#000000] mb-1"
+              className="block font-body text-xs sm:text-sm font-semibold text-[#000000] mb-1.5"
             >
               Full Name
             </label>
@@ -386,7 +387,7 @@ function AuthModalBody({ initialMode, onClose }) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Enter your full name"
-              className="w-full font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+              className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
             />
           </div>
         )}
@@ -394,7 +395,7 @@ function AuthModalBody({ initialMode, onClose }) {
         <div>
           <label
             htmlFor="modal-auth-email"
-            className="block font-body text-xs font-semibold text-[#000000] mb-1"
+            className="block font-body text-xs sm:text-sm font-semibold text-[#000000] mb-1.5"
           >
             Email address
           </label>
@@ -405,15 +406,15 @@ function AuthModalBody({ initialMode, onClose }) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="w-full font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+            className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
           />
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between mb-1.5">
             <label
               htmlFor="modal-auth-password"
-              className="block font-body text-xs font-semibold text-[#000000]"
+              className="block font-body text-xs sm:text-sm font-semibold text-[#000000]"
             >
               Password
             </label>
@@ -425,7 +426,7 @@ function AuthModalBody({ initialMode, onClose }) {
                     'Please contact Zinmatt support to reset your email password, or use Continue with Google.'
                   )
                 }
-                className="font-body text-[11px] font-semibold text-[#525252] hover:text-[#ff6100] cursor-pointer"
+                className="font-body text-xs font-semibold text-[#525252] hover:text-[#ff6100] cursor-pointer"
               >
                 Forgot password
               </button>
@@ -443,7 +444,7 @@ function AuthModalBody({ initialMode, onClose }) {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full font-body text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-2.5 rounded-lg transition-colors cursor-pointer"
+          className="w-full font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer"
         >
           {submitting
             ? isSignup
@@ -455,7 +456,7 @@ function AuthModalBody({ initialMode, onClose }) {
         </button>
       </form>
 
-      <div className="text-center font-body text-xs text-[#525252] pt-0.5">
+      <div className="text-center font-body text-sm text-[#525252] pt-1">
         {isSignup ? 'Already have an account? ' : "Don't have an account? "}
         <button
           type="button"
@@ -469,7 +470,7 @@ function AuthModalBody({ initialMode, onClose }) {
   );
 }
 
-export default function AuthModal() {
+export default function AuthModal({ onAuthSuccess, onAfterLogout }) {
   const { authModalOpen, authModalMode, closeAuthModal } = useAuth();
 
   useEffect(() => {
@@ -491,19 +492,25 @@ export default function AuthModal() {
       onClick={closeAuthModal}
     >
       <div
-        className="relative w-full max-w-[380px] sm:max-w-[400px] bg-[#ffffff] text-[#000000] border border-[#e5e5e5] rounded-2xl p-5 sm:p-6 shadow-2xl"
+        className="relative w-full max-w-[440px] sm:max-w-[480px] bg-[#ffffff] text-[#000000] border border-[#e5e5e5] rounded-2xl p-6 sm:p-8 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={closeAuthModal}
           aria-label="Close login modal"
-          className="absolute top-3.5 right-3.5 w-7 h-7 rounded-full text-[#525252] hover:bg-[#f8f8f8] hover:text-[#000000] flex items-center justify-center transition-colors cursor-pointer"
+          className="absolute top-4 right-4 w-8 h-8 rounded-full text-[#525252] hover:bg-[#f8f8f8] hover:text-[#000000] flex items-center justify-center transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <AuthModalBody key={authModalMode} initialMode={authModalMode} onClose={closeAuthModal} />
+        <AuthModalBody
+          key={authModalMode}
+          initialMode={authModalMode}
+          onClose={closeAuthModal}
+          onAuthSuccess={onAuthSuccess}
+          onAfterLogout={onAfterLogout}
+        />
       </div>
     </div>
   );

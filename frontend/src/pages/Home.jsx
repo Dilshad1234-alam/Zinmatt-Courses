@@ -20,7 +20,11 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { formatRequestError, useAuth } from '../context/AuthContext';
+import {
+  formatRequestError,
+  PAYMENTS_API_BASE,
+  useAuth,
+} from '../context/AuthContext';
 import {
   fullProgramDetails,
   googleReviews,
@@ -450,7 +454,7 @@ export function ProgramShowcaseSection({
   );
 }
 
-const PAYMENTS_API_BASE = 'http://localhost:5000/api/payments';
+// Uses PAYMENTS_API_BASE from AuthContext for local and production origins
 
 const loadRazorpayScript = () =>
   new Promise((resolve) => {
@@ -485,19 +489,12 @@ export function InlineModal({
   onPurchaseSuccess,
   onOpenPreview,
 }) {
-  const { user } = useAuth();
+  const { user, token, refreshMe, openAuthModal } = useAuth();
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [checkoutDone, setCheckoutDone] = useState(false);
   const [fullName, setFullName] = useState(() => user?.name || '');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState(() => {
-    if (user?.email) return user.email;
-    try {
-      return window.localStorage.getItem('zinmatt_learner_email') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [email, setEmail] = useState(() => user?.email || '');
   const [isPaying, setIsPaying] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [purchasedDayIdForPreview, setPurchasedDayIdForPreview] = useState(null);
@@ -516,6 +513,12 @@ export function InlineModal({
     e.preventDefault();
     setPaymentError('');
 
+    if (!token || !user) {
+      onClose();
+      openAuthModal('login');
+      return;
+    }
+
     const cleanName = fullName.trim();
     const cleanPhone = phone.trim();
     const cleanEmail = email.trim();
@@ -533,12 +536,6 @@ export function InlineModal({
       return;
     }
 
-    try {
-      window.localStorage.setItem('zinmatt_learner_email', cleanEmail);
-    } catch {
-      // Ignore storage failures
-    }
-
     const orderedDayIds = cartItems.some((item) => item.id === fullProgramDetails.id)
       ? programDays.map((dayItem) => dayItem.id)
       : cartItems.map((item) => item.id);
@@ -552,7 +549,10 @@ export function InlineModal({
 
       const orderRes = await fetch(`${PAYMENTS_API_BASE}/create-order`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           amount: cartTotal,
           currency: 'INR',
@@ -626,7 +626,10 @@ export function InlineModal({
           try {
             const verifyRes = await fetch(`${PAYMENTS_API_BASE}/verify`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
               body: JSON.stringify({
                 razorpay_order_id: razorpayResponse.razorpay_order_id,
                 razorpay_payment_id: razorpayResponse.razorpay_payment_id,
@@ -650,6 +653,7 @@ export function InlineModal({
               );
             }
 
+            await refreshMe(token);
             onPurchaseSuccess?.(orderedDayIds, cleanEmail);
             setPurchasedDayIdForPreview(orderedDayIds[0] || 'day-1');
             onClearCart();

@@ -33,7 +33,18 @@ const loginLimiter = rateLimit({
   },
 });
 
-router.post('/google', googleAuth);
+const googleLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many Google sign-in attempts. Please wait a few minutes and try again.',
+  },
+});
+
+router.post('/google', googleLimiter, googleAuth);
 router.post('/register/send-otp', otpLimiter, sendRegisterOtp);
 router.post('/register/verify-otp', otpLimiter, verifyRegisterOtp);
 router.post('/login', loginLimiter, login);

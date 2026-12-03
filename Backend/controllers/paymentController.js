@@ -267,13 +267,17 @@ const verifyPayment = async (req, res, next) => {
       });
     }
 
+    const accountEmail = String(req.user?.email || customer.email)
+      .trim()
+      .toLowerCase();
+
     let enrollment = await Enrollment.findOne({ razorpayPaymentId });
     let isNewEnrollment = false;
     if (!enrollment) {
       enrollment = await Enrollment.create({
         fullName: customer.fullName,
         phone: customer.phone,
-        email: customer.email,
+        email: accountEmail,
         purchaseType: purchase.purchaseType,
         dayIds: purchase.dayIds,
         amount: purchase.amount,
@@ -286,7 +290,7 @@ const verifyPayment = async (req, res, next) => {
     }
 
     const paidEnrollments = await Enrollment.find({
-      email: customer.email,
+      email: accountEmail,
       status: 'paid',
     }).sort({ createdAt: -1 });
 
@@ -296,7 +300,7 @@ const verifyPayment = async (req, res, next) => {
       paidEnrollments.some((item) => item.purchaseType === 'bundle_9_day');
 
     await User.findOneAndUpdate(
-      { email: customer.email },
+      { email: accountEmail },
       {
         $set: {
           purchasedCourses: purchasedDayIds,
@@ -347,16 +351,16 @@ const verifyPayment = async (req, res, next) => {
 };
 
 /**
- * GET /api/payments/purchases?email=...
+ * GET /api/payments/purchases
  */
 const getUserPurchases = async (req, res, next) => {
   try {
-    const email = String(req.query?.email || req.params?.email || '')
+    const email = String(req.user?.email || '')
       .trim()
       .toLowerCase();
 
     if (!EMAIL_REGEX.test(email)) {
-      return res.status(400).json({ message: 'A valid email query parameter is required.' });
+      return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
 
     const enrollments = await Enrollment.find({
@@ -365,10 +369,75 @@ const getUserPurchases = async (req, res, next) => {
     }).sort({ createdAt: -1 });
 
     const purchasedDayIds = collectUniquePurchasedDays(enrollments);
+    const hasFullBundle =
+      Boolean(req.user?.hasFullBundle) ||
+      purchasedDayIds.length === ALL_DAY_IDS.length ||
+      enrollments.some((item) => item.purchaseType === 'bundle_9_day');
 
     return res.status(200).json({
+      success: true,
       purchasedDayIds,
+      hasFullBundle,
       enrollments,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /api/payments/preview/:daySlug
+ * Verifies authenticated user owns the requested day course (or full bundle).
+ */
+const getCoursePreviewAccess = async (req, res, next) => {
+  try {
+    const dayNum = parseDayNumber(req.params?.daySlug);
+    if (!dayNum) {
+      return res.status(400).json({
+        success: false,
+        hasAccess: false,
+        message: 'Invalid course day identifier.',
+      });
+    }
+
+    const user = req.user;
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        hasAccess: false,
+        message: 'Authentication required to preview courses.',
+      });
+    }
+
+    const ownsViaUserDoc =
+      Boolean(user.hasFullBundle) ||
+      (Array.isArray(user.purchasedCourses) && user.purchasedCourses.includes(dayNum));
+
+    let hasAccess = ownsViaUserDoc;
+
+    if (!hasAccess) {
+      const enrollment = await Enrollment.findOne({
+        email: user.email,
+        status: 'paid',
+        $or: [{ purchaseType: 'bundle_9_day' }, { dayIds: dayNum }],
+      });
+      hasAccess = Boolean(enrollment);
+    }
+
+    if (!hasAccess) {
+      return res.status(403).json({
+        success: false,
+        hasAccess: false,
+        message: 'Enrollment required to access this course preview.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      hasAccess: true,
+      dayId: dayNum,
+      daySlug: `day-${dayNum}`,
+      title: DAY_TITLES[dayNum] || `Day ${dayNum}`,
     });
   } catch (err) {
     next(err);
@@ -379,6 +448,7 @@ module.exports = {
   createOrder,
   verifyPayment,
   getUserPurchases,
+  getCoursePreviewAccess,
   // Exported for unit verification without hitting live Razorpay/MongoDB
   _helpers: {
     parseDayNumber,

@@ -6,17 +6,7 @@ import {
   AuthContext,
   LEARNER_EMAIL_KEY,
   PURCHASED_DAYS_KEY,
-  toDaySlugs,
 } from './AuthContext';
-
-const readStoredUser = () => {
-  try {
-    const raw = window.localStorage.getItem(AUTH_USER_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-};
 
 const readStoredToken = () => {
   try {
@@ -26,19 +16,17 @@ const readStoredToken = () => {
   }
 };
 
-const persistOwnedDays = (userObj) => {
-  const slugs = toDaySlugs(userObj);
-  if (slugs.length === 0) return;
-
+const readStoredUser = () => {
   try {
-    const existingRaw = window.localStorage.getItem(PURCHASED_DAYS_KEY);
-    const existing = existingRaw ? JSON.parse(existingRaw) : [];
-    const merged = Array.from(
-      new Set([...(Array.isArray(existing) ? existing : []), ...slugs])
-    );
-    window.localStorage.setItem(PURCHASED_DAYS_KEY, JSON.stringify(merged));
+    if (!readStoredToken()) {
+      window.localStorage.removeItem(AUTH_USER_KEY);
+      window.localStorage.removeItem(PURCHASED_DAYS_KEY);
+      return null;
+    }
+    const raw = window.localStorage.getItem(AUTH_USER_KEY);
+    return raw ? JSON.parse(raw) : null;
   } catch {
-    // Ignore storage failures
+    return null;
   }
 };
 
@@ -48,6 +36,7 @@ export default function AuthProvider({ children }) {
   const [authLoading, setAuthLoading] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login');
+  const [pendingEnrollTarget, setPendingEnrollTarget] = useState(null);
   const didInitialRefreshRef = useRef(false);
 
   const applySession = useCallback((nextToken, nextUser) => {
@@ -55,16 +44,19 @@ export default function AuthProvider({ children }) {
     setUser(nextUser || null);
 
     try {
+      // Never persist global unauthenticated purchase state across sessions/users
+      window.localStorage.removeItem(PURCHASED_DAYS_KEY);
+
       if (nextToken && nextUser) {
         window.localStorage.setItem(AUTH_TOKEN_KEY, nextToken);
         window.localStorage.setItem(AUTH_USER_KEY, JSON.stringify(nextUser));
         if (nextUser.email) {
           window.localStorage.setItem(LEARNER_EMAIL_KEY, nextUser.email);
         }
-        persistOwnedDays(nextUser);
       } else {
         window.localStorage.removeItem(AUTH_TOKEN_KEY);
         window.localStorage.removeItem(AUTH_USER_KEY);
+        window.localStorage.removeItem(LEARNER_EMAIL_KEY);
       }
     } catch {
       // Ignore storage failures
@@ -73,6 +65,7 @@ export default function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     applySession('', null);
+    setPendingEnrollTarget(null);
   }, [applySession]);
 
   const fetchUserProfile = useCallback(
@@ -152,11 +145,17 @@ export default function AuthProvider({ children }) {
     setAuthModalOpen(false);
   }, []);
 
+  const clearPendingEnrollTarget = useCallback(() => {
+    setPendingEnrollTarget(null);
+  }, []);
+
   const loginWithAuthResponse = useCallback(
     (authPayload) => {
       if (authPayload?.token && authPayload?.user) {
         applySession(authPayload.token, authPayload.user);
+        return authPayload.user;
       }
+      return null;
     },
     [applySession]
   );
@@ -170,7 +169,10 @@ export default function AuthProvider({ children }) {
         authLoading,
         authModalOpen,
         authModalMode,
+        pendingEnrollTarget,
         setAuthModalMode,
+        setPendingEnrollTarget,
+        clearPendingEnrollTarget,
         openAuthModal,
         closeAuthModal,
         loginWithAuthResponse,

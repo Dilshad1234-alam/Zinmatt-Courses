@@ -10,7 +10,43 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
+const parseAllowedOrigins = () => {
+  const configured = [
+    process.env.FRONTEND_URL,
+    ...(String(process.env.ALLOWED_ORIGINS || '').split(',')),
+  ]
+    .map((origin) => String(origin || '').trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  return new Set([
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'http://127.0.0.1:4173',
+    ...configured,
+  ]);
+};
+
+const allowedOrigins = parseAllowedOrigins();
+
+app.set('trust proxy', 1);
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow same-origin/server-to-server requests (no Origin header), or configured/production origins cleanly
+      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ''))) {
+        return callback(null, true);
+      }
+      // If ALLOWED_ORIGINS is not explicitly locked down, allow live web deployments cleanly
+      if (!process.env.ALLOWED_ORIGINS) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
 app.use(express.json());
 
 app.get('/api/health', (_req, res) => {

@@ -32,6 +32,89 @@ const getGoogleClientId = () => {
   return clientId;
 };
 
+const getGoogleClientSecret = () => {
+  const secret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  if (!secret || secret === 'your_google_client_secret') {
+    return null;
+  }
+  return secret;
+};
+
+const verifyGooglePayload = async ({ credential, code, accessToken, redirectUri }) => {
+  const googleClientId = getGoogleClientId();
+  if (!googleClientId) {
+    const err = new Error(
+      'Google authentication is not configured yet on the server (set GOOGLE_CLIENT_ID in Backend/.env).'
+    );
+    err.statusCode = 500;
+    throw err;
+  }
+
+  const googleClientSecret = getGoogleClientSecret();
+
+  if (credential) {
+    const client = new OAuth2Client(googleClientId, googleClientSecret || undefined);
+    const ticket = await client.verifyIdToken({
+      idToken: credential,
+      audience: googleClientId,
+    });
+    return ticket.getPayload();
+  }
+
+  if (code) {
+    if (!googleClientSecret) {
+      const err = new Error(
+        'Google OAuth client secret is not configured on the server (set GOOGLE_CLIENT_SECRET in Backend/.env).'
+      );
+      err.statusCode = 500;
+      throw err;
+    }
+    const client = new OAuth2Client(
+      googleClientId,
+      googleClientSecret,
+      redirectUri || 'postmessage'
+    );
+    const { tokens } = await client.getToken(code);
+    if (!tokens?.id_token) {
+      const err = new Error('Google did not return an ID token. Please try again.');
+      err.statusCode = 401;
+      throw err;
+    }
+    const ticket = await client.verifyIdToken({
+      idToken: tokens.id_token,
+      audience: googleClientId,
+    });
+    return ticket.getPayload();
+  }
+
+  if (accessToken) {
+    const client = new OAuth2Client(googleClientId, googleClientSecret || undefined);
+    const tokenInfo = await client.getTokenInfo(accessToken);
+    const matchesClient =
+      tokenInfo?.aud === googleClientId || tokenInfo?.azp === googleClientId;
+    if (!matchesClient) {
+      const err = new Error('Google access token does not belong to this application.');
+      err.statusCode = 401;
+      throw err;
+    }
+
+    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const userInfo = await userInfoRes.json().catch(() => null);
+    if (!userInfoRes.ok || !userInfo?.email) {
+      const err = new Error('Unable to fetch verified Google profile information.');
+      err.statusCode = 401;
+      throw err;
+    }
+    return userInfo;
+  }
+
+  const err = new Error('Google Sign-In token or authorization code is required.');
+  err.statusCode = 400;
+  throw err;
+};
+
 const generateSixDigitOtp = () => String(crypto.randomInt(100000, 1000000));
 
 const sendRegistrationOtpEmail = async ({ to, name, otp }) => {
@@ -118,30 +201,25 @@ const respondWithAuth = async (res, statusCode, user) => {
 const googleAuth = async (req, res, next) => {
   try {
     const credential = String(req.body?.credential || '').trim();
-    if (!credential) {
+    const code = String(req.body?.code || '').trim();
+    const accessToken = String(req.body?.accessToken || req.body?.access_token || '').trim();
+    const redirectUri = String(req.body?.redirectUri || '').trim();
+
+    if (!credential && !code && !accessToken) {
       return res.status(400).json({
         success: false,
-        message: 'Google ID token credential is required.',
+        message: 'Google ID token credential or authorization code is required.',
       });
     }
 
-    const googleClientId = getGoogleClientId();
-    if (!googleClientId) {
-      return res.status(500).json({
-        success: false,
-        message:
-          'Google authentication is not configured yet on the server (set GOOGLE_CLIENT_ID in Backend/.env).',
-      });
-    }
-
-    const client = new OAuth2Client(googleClientId);
-    const ticket = await client.verifyIdToken({
-      idToken: credential,
-      audience: googleClientId,
+    const payload = await verifyGooglePayload({
+      credential,
+      code,
+      accessToken,
+      redirectUri,
     });
-    const payload = ticket.getPayload();
 
-    if (!payload || !payload.email || payload.email_verified === false) {
+    if (!payload || !payload.email || payload.email_verified !== true) {
       return res.status(401).json({
         success: false,
         message: 'Unable to verify Google account email.',
@@ -153,9 +231,12 @@ const googleAuth = async (req, res, next) => {
     const name = String(payload.name || email.split('@')[0] || 'Student').trim();
     const avatar = String(payload.picture || '').trim();
 
-    let user = await User.findOne({
-      $or: [{ googleId }, { email }],
-    });
+    const lookupFilters = [{ email }];
+    if (googleId) {
+      lookupFilters.unshift({ googleId });
+    }
+
+    let user = await User.findOne({ $or: lookupFilters });
 
     if (user) {
       let dirty = false;
@@ -188,10 +269,33 @@ const googleAuth = async (req, res, next) => {
 
     return respondWithAuth(res, 200, user);
   } catch (err) {
-    if (String(err?.message || '').toLowerCase().includes('token')) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({
+        success: false,
+        message: err.message,
+      });
+    }
+    const msg = String(err?.message || '').toLowerCase();
+    if (
+      msg.includes('failed to retrieve verification certificates') ||
+      msg.includes('enotfound') ||
+      msg.includes('econnrefused')
+    ) {
+      return res.status(503).json({
+        success: false,
+        message: 'Unable to reach Google verification servers right now. Please try again.',
+      });
+    }
+    if (
+      msg.includes('token') ||
+      msg.includes('invalid_grant') ||
+      msg.includes('redirect_uri_mismatch') ||
+      msg.includes('wrong recipient') ||
+      msg.includes('wrong number of segments')
+    ) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid or expired Google Sign-In credential.',
+        message: 'Invalid or expired Google Sign-In credential. Please try again.',
       });
     }
     next(err);

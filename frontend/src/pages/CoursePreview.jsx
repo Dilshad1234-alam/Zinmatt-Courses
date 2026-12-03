@@ -9,6 +9,7 @@ import {
   ChevronRight,
   FileText,
   HelpCircle,
+  Lock,
   Maximize2,
   Menu,
   Minimize2,
@@ -22,6 +23,9 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { PAYMENTS_API_BASE, useAuth } from '../context/AuthContext';
+
+// Uses PAYMENTS_API_BASE from AuthContext for local and production origins
 
 const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const VIDEO_QUALITIES = ['Auto', '1080p HD', '720p'];
@@ -147,7 +151,15 @@ const buildDayModules = (day) => [
   },
 ];
 
-export default function CoursePreview({ day, onNavigate }) {
+export default function CoursePreview({
+  day,
+  onNavigate,
+  isOwned = false,
+  onOpenLogin,
+  onEnroll,
+}) {
+  const { isAuthenticated, token } = useAuth();
+  const [serverAccessDenied, setServerAccessDenied] = useState(false);
   const modules = useMemo(() => buildDayModules(day), [day]);
   const allLessons = useMemo(
     () =>
@@ -184,6 +196,27 @@ export default function CoursePreview({ day, onNavigate }) {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [day.id]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !token || !isOwned) return undefined;
+    let cancelled = false;
+
+    fetch(`${PAYMENTS_API_BASE}/preview/${day.id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && (res.status === 401 || res.status === 403 || data.hasAccess === false)) {
+          setServerAccessDenied(true);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [day.id, isAuthenticated, token, isOwned]);
 
   const currentIdx = Math.max(
     0,
@@ -377,6 +410,43 @@ export default function CoursePreview({ day, onNavigate }) {
       : 0;
   const effectiveVolume = isMuted ? 0 : volume;
   const isStageFullscreen = isFullscreen || isExpandedStage;
+  const hasPreviewAccess = isAuthenticated && isOwned && !serverAccessDenied;
+
+  if (!hasPreviewAccess) {
+    return (
+      <main className="flex-1 bg-[#f8f8f8] flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-[400px] bg-[#ffffff] border border-[#e5e5e5] rounded-2xl p-6 text-center shadow-lg space-y-4">
+          <div className="w-11 h-11 rounded-xl bg-[#ff6100] text-[#ffffff] flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <h1 className="font-heading font-bold text-xl text-[#000000]">
+            {!isAuthenticated ? 'Login Required to Preview' : 'Course Preview Locked'}
+          </h1>
+          <p className="font-body text-xs sm:text-sm text-[#525252] leading-relaxed">
+            {!isAuthenticated
+              ? `Sign in to your account to verify ownership and access ${day.dayLabel} course preview.`
+              : `Enroll in ${day.title} to unlock interactive lessons, quizzes, and course access.`}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => (!isAuthenticated ? onOpenLogin?.() : onEnroll?.(day))}
+              className="flex-1 font-body text-xs sm:text-sm font-semibold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
+            >
+              {!isAuthenticated ? 'Log in / Sign up' : `Enroll @ ₹${day.price ?? 199}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.(`/courses/${day.id}`)}
+              className="font-body text-xs sm:text-sm font-semibold border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
+            >
+              Back to Course
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="flex-1 bg-[#ffffff] flex flex-col">

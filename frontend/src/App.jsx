@@ -8,12 +8,7 @@ import {
   useParams,
 } from 'react-router-dom';
 import { fullProgramDetails, programDays } from './data/coursesData';
-import {
-  LEARNER_EMAIL_KEY,
-  PURCHASED_DAYS_KEY,
-  toDaySlugs,
-  useAuth,
-} from './context/AuthContext';
+import { toDaySlugs, useAuth } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AuthModal from './components/AuthModal';
@@ -36,32 +31,54 @@ function CourseDetailRoute(props) {
   return <CourseDetail key={day.id} day={day} {...props} />;
 }
 
-function CoursePreviewRoute({ onNavigate }) {
+function CoursePreviewRoute({
+  onNavigate,
+  purchasedDayIds,
+  onOpenLogin,
+  onEnroll,
+}) {
   const { daySlug } = useParams();
   const day = resolveDayFromSlug(daySlug);
-  return <CoursePreview key={day.id} day={day} onNavigate={onNavigate} />;
+  const isOwned = purchasedDayIds.includes(day.id);
+
+  return (
+    <CoursePreview
+      key={`${day.id}-${isOwned ? 'owned' : 'locked'}`}
+      day={day}
+      onNavigate={onNavigate}
+      isOwned={isOwned}
+      onOpenLogin={onOpenLogin}
+      onEnroll={onEnroll}
+    />
+  );
 }
 
 export default function App() {
-  const { user, token, refreshMe, openAuthModal } = useAuth();
+  const {
+    user,
+    token,
+    isAuthenticated,
+    refreshMe,
+    openAuthModal,
+    pendingEnrollTarget,
+    setPendingEnrollTarget,
+    clearPendingEnrollTarget,
+  } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [cartItems, setCartItems] = useState([]);
   const [modalState, setModalState] = useState(null);
-  const [purchasedDayIds, setPurchasedDayIds] = useState(() => {
-    try {
-      const saved = window.localStorage.getItem(PURCHASED_DAYS_KEY);
-      const parsed = saved ? JSON.parse(saved) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
 
+  // Course ownership is strictly tied to the currently authenticated user session
   const effectivePurchasedDayIds = useMemo(
-    () => Array.from(new Set([...purchasedDayIds, ...toDaySlugs(user)])),
-    [purchasedDayIds, user]
+    () => (isAuthenticated ? toDaySlugs(user) : []),
+    [isAuthenticated, user]
+  );
+
+  const visibleCartItems = useMemo(
+    () => (isAuthenticated ? cartItems : []),
+    [isAuthenticated, cartItems]
   );
 
   const filteredDays = useMemo(() => {
@@ -78,7 +95,7 @@ export default function App() {
     );
   }, [searchQuery]);
 
-  const isProgramInCart = cartItems.some((item) => item.id === fullProgramDetails.id);
+  const isProgramInCart = visibleCartItems.some((item) => item.id === fullProgramDetails.id);
 
   const handleScrollToSection = (sectionId) => {
     if (location.pathname !== '/') {
@@ -121,22 +138,22 @@ export default function App() {
   const handleOpenPreview = (day) => {
     if (!day?.id) return;
     const slug = String(day.id).startsWith('day-') ? day.id : `day-${day.id}`;
+
+    if (!isAuthenticated) {
+      setPendingEnrollTarget({ type: 'day', day });
+      openAuthModal('login');
+      return;
+    }
+
+    if (!effectivePurchasedDayIds.includes(slug)) {
+      handleNavigate(`/courses/${slug}`);
+      return;
+    }
+
     handleNavigate(`/preview/${slug}`);
   };
 
-  const handlePurchaseSuccess = (newDayIds, learnerEmail) => {
-    setPurchasedDayIds((prev) => {
-      const merged = Array.from(new Set([...prev, ...(newDayIds || [])]));
-      try {
-        window.localStorage.setItem(PURCHASED_DAYS_KEY, JSON.stringify(merged));
-        if (learnerEmail) {
-          window.localStorage.setItem(LEARNER_EMAIL_KEY, learnerEmail);
-        }
-      } catch {
-        // Ignore storage failures
-      }
-      return merged;
-    });
+  const handlePurchaseSuccess = () => {
     if (token) {
       refreshMe(token);
     }
@@ -150,7 +167,7 @@ export default function App() {
     setCartItems([]);
   };
 
-  const handleSelectProgram = () => {
+  const openProgramInCart = () => {
     setCartItems([
       {
         id: fullProgramDetails.id,
@@ -162,7 +179,7 @@ export default function App() {
     setModalState({ type: 'cart' });
   };
 
-  const handleSelectDayForCart = (day) => {
+  const openDayInCart = (day) => {
     setCartItems((prev) => {
       if (prev.some((existing) => existing.id === day.id)) {
         return prev;
@@ -172,12 +189,53 @@ export default function App() {
         {
           id: day.id,
           title: day.title,
-          price: day.price,
+          price: day.price ?? 199,
           mode: `${day.dayLabel} Session • Mentor: ${day.mentor}`,
         },
       ];
     });
     setModalState({ type: 'cart' });
+  };
+
+  const handleSelectProgram = () => {
+    if (!isAuthenticated) {
+      setPendingEnrollTarget({ type: 'bundle' });
+      openAuthModal('login');
+      return;
+    }
+    openProgramInCart();
+  };
+
+  const handleSelectDayForCart = (day) => {
+    if (!isAuthenticated) {
+      setPendingEnrollTarget({ type: 'day', day });
+      openAuthModal('login');
+      return;
+    }
+    openDayInCart(day);
+  };
+
+  const handleAuthSuccess = (authedUser) => {
+    const target = pendingEnrollTarget;
+    clearPendingEnrollTarget();
+    if (!target || !authedUser) return;
+
+    const ownedSlugs = toDaySlugs(authedUser);
+    if (target.type === 'bundle') {
+      if (ownedSlugs.length < programDays.length) {
+        openProgramInCart();
+      }
+      return;
+    }
+
+    if (target.type === 'day' && target.day?.id && !ownedSlugs.includes(target.day.id)) {
+      openDayInCart(target.day);
+    }
+  };
+
+  const handleAfterLogout = () => {
+    setCartItems([]);
+    setModalState(null);
   };
 
   const navCurrentPath = location.pathname.startsWith('/courses') ? '/courses' : '/';
@@ -187,8 +245,14 @@ export default function App() {
       <Navbar
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        cartCount={cartItems.length}
-        onOpenCart={() => setModalState({ type: 'cart' })}
+        cartCount={visibleCartItems.length}
+        onOpenCart={() => {
+          if (!isAuthenticated) {
+            openAuthModal('login');
+            return;
+          }
+          setModalState({ type: 'cart' });
+        }}
         onOpenLogin={() => openAuthModal('login')}
         onNavigate={handleNavigate}
         currentPath={navCurrentPath}
@@ -260,10 +324,28 @@ export default function App() {
         />
         <Route
           path="/preview/:daySlug"
-          element={<CoursePreviewRoute onNavigate={handleNavigate} />}
+          element={
+            <CoursePreviewRoute
+              onNavigate={handleNavigate}
+              purchasedDayIds={effectivePurchasedDayIds}
+              onOpenLogin={() => openAuthModal('login')}
+              onEnroll={(day) =>
+                handleSelectDayForCart({
+                  id: day.id,
+                  dayLabel: day.dayLabel,
+                  title: day.title,
+                  mentor: day.mentor,
+                  price: day.price ?? 199,
+                })
+              }
+            />
+          }
         />
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
+        <Route
+          path="/login"
+          element={<Login onAuthSuccess={handleAuthSuccess} onAfterLogout={handleAfterLogout} />}
+        />
+        <Route path="/register" element={<Register onAuthSuccess={handleAuthSuccess} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
@@ -272,7 +354,7 @@ export default function App() {
           key={`${modalState.type}-${modalState.day?.id || modalState.title || 'modal'}`}
           modalState={modalState}
           onClose={() => setModalState(null)}
-          cartItems={cartItems}
+          cartItems={visibleCartItems}
           onRemoveFromCart={handleRemoveFromCart}
           onClearCart={handleClearCart}
           onSelectProgram={handleSelectProgram}
@@ -282,7 +364,7 @@ export default function App() {
         />
       )}
 
-      <AuthModal />
+      <AuthModal onAuthSuccess={handleAuthSuccess} onAfterLogout={handleAfterLogout} />
 
       <Footer
         onSelectDay={handleViewDayDetails}

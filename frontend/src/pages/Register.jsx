@@ -13,7 +13,7 @@ import {
   PasswordInput,
 } from '../components/AuthCardParts';
 
-export default function Register() {
+export default function Register({ onAuthSuccess }) {
   const navigate = useNavigate();
   const { user, loginWithAuthResponse } = useAuth();
   const [method, setMethod] = useState('options');
@@ -34,20 +34,15 @@ export default function Register() {
     return () => window.clearTimeout(timer);
   }, [resendTimer]);
 
-  const handleGoogleSuccess = async (credentialResponse) => {
-    const credential = credentialResponse?.credential;
-    if (!credential) {
-      setError('Google did not return a credential. Please try again.');
-      return;
-    }
-
+  const handleGoogleSuccess = async (googleResponse) => {
     setError('');
     setNotice('');
     setSubmitting(true);
     try {
-      const data = await postGoogleCredential(credential);
+      const data = await postGoogleCredential(googleResponse);
       loginWithAuthResponse(data);
       navigate('/courses');
+      onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to sign up with Google right now.'));
     } finally {
@@ -132,6 +127,7 @@ export default function Register() {
       }
       loginWithAuthResponse(data);
       navigate('/courses');
+      onAuthSuccess?.(data.user);
     } catch (err) {
       setError(formatRequestError(err, 'Unable to verify OTP right now.'));
     } finally {
@@ -141,21 +137,21 @@ export default function Register() {
 
   return (
     <main className="flex-1 bg-[#f8f8f8] flex items-center justify-center px-4 py-10 sm:py-14">
-      <div className="w-full max-w-[380px] sm:max-w-[400px] bg-[#ffffff] border border-[#e5e5e5] rounded-2xl p-5 sm:p-6 shadow-lg">
+      <div className="w-full max-w-[440px] sm:max-w-[480px] bg-[#ffffff] border border-[#e5e5e5] rounded-2xl p-6 sm:p-8 shadow-lg">
         {user ? (
-          <div className="space-y-4 text-center">
+          <div className="space-y-5 text-center">
             <img
               src="/favicon.png?v=2"
               alt="Zinmatt Courses"
-              className="w-9 h-9 rounded-lg object-contain mx-auto"
+              className="w-11 h-11 rounded-lg object-contain mx-auto"
             />
-            <h1 className="font-heading font-bold text-xl text-[#000000]">
+            <h1 className="font-heading font-bold text-2xl text-[#000000]">
               Signed in as {user.name}
             </h1>
             <button
               type="button"
               onClick={() => navigate('/courses')}
-              className="w-full font-body text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-2.5 rounded-lg transition-colors cursor-pointer"
+              className="w-full font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer"
             >
               Browse Courses
             </button>
@@ -183,14 +179,14 @@ export default function Register() {
             }}
           />
         ) : method === 'options' ? (
-          <div className="space-y-4">
+          <div className="space-y-5">
             <div className="text-center">
               <img
                 src="/favicon.png?v=2"
                 alt="Zinmatt Courses"
-                className="w-9 h-9 rounded-lg object-contain mx-auto mb-2.5"
+                className="w-11 h-11 rounded-lg object-contain mx-auto mb-3"
               />
-              <h1 className="font-heading font-bold text-xl text-[#000000]">
+              <h1 className="font-heading font-bold text-2xl text-[#000000]">
                 Create Account
               </h1>
             </div>
@@ -198,16 +194,19 @@ export default function Register() {
             {error && (
               <div
                 role="alert"
-                className="font-body text-xs font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3 py-2"
+                className="font-body text-xs sm:text-sm font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3.5 py-2.5"
               >
                 {error}
               </div>
             )}
 
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <AuthGoogleButton
-                text="signup_with"
                 disabled={submitting}
+                onStart={() => {
+                  setError('');
+                  setNotice('');
+                }}
                 onSuccess={handleGoogleSuccess}
                 onError={(msg) => setError(msg)}
               />
@@ -219,14 +218,14 @@ export default function Register() {
                   setError('');
                   setMethod('email');
                 }}
-                className="w-full font-body text-xs sm:text-sm font-semibold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-2.5 px-4 rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2"
+                className="w-full font-body text-sm font-semibold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] py-3 px-4 rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
                 <Mail className="w-4 h-4 shrink-0" />
                 <span>Continue with email</span>
               </button>
             </div>
 
-            <div className="text-center font-body text-xs text-[#525252] pt-0.5">
+            <div className="text-center font-body text-sm text-[#525252] pt-1">
               Already have an account?{' '}
               <Link
                 to="/login"
@@ -237,7 +236,7 @@ export default function Register() {
             </div>
           </div>
         ) : (
-          <div className="space-y-3.5">
+          <div className="space-y-4">
             <button
               type="button"
               onClick={() => {
@@ -245,30 +244,30 @@ export default function Register() {
                 setMethod('options');
               }}
               aria-label="Back to sign up options"
-              className="inline-flex items-center gap-1 font-body text-xs font-semibold text-[#525252] hover:text-[#ff6100] cursor-pointer"
+              className="inline-flex items-center gap-1 font-body text-xs sm:text-sm font-semibold text-[#525252] hover:text-[#ff6100] cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back</span>
             </button>
 
-            <h1 className="font-heading font-bold text-xl text-[#000000]">
+            <h1 className="font-heading font-bold text-2xl text-[#000000]">
               Create Account
             </h1>
 
             {error && (
               <div
                 role="alert"
-                className="font-body text-xs font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3 py-2"
+                className="font-body text-xs sm:text-sm font-medium text-[#000000] bg-[#f8f8f8] border border-[#ff6100] rounded-lg px-3.5 py-2.5"
               >
                 {error}
               </div>
             )}
 
-            <form onSubmit={handleRegisterSubmit} className="space-y-3">
+            <form onSubmit={handleRegisterSubmit} className="space-y-4">
               <div>
                 <label
                   htmlFor="register-name"
-                  className="block font-body text-xs font-semibold text-[#000000] mb-1"
+                  className="block font-body text-xs sm:text-sm font-semibold text-[#000000] mb-1.5"
                 >
                   Full Name
                 </label>
@@ -279,14 +278,14 @@ export default function Register() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Enter your full name"
-                  className="w-full font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                  className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="register-email"
-                  className="block font-body text-xs font-semibold text-[#000000] mb-1"
+                  className="block font-body text-xs sm:text-sm font-semibold text-[#000000] mb-1.5"
                 >
                   Email Address
                 </label>
@@ -297,14 +296,14 @@ export default function Register() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
+                  className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3.5 py-2.5 text-[#000000] placeholder-[#525252] focus:outline-none focus:border-[#ff6100]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="register-password"
-                  className="block font-body text-xs font-semibold text-[#000000] mb-1"
+                  className="block font-body text-xs sm:text-sm font-semibold text-[#000000] mb-1.5"
                 >
                   Password
                 </label>
@@ -320,13 +319,13 @@ export default function Register() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full font-body text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-2.5 rounded-lg transition-colors cursor-pointer"
+                className="w-full font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer"
               >
                 {submitting ? 'Sending OTP...' : 'Create Account'}
               </button>
             </form>
 
-            <div className="text-center font-body text-xs text-[#525252] pt-0.5">
+            <div className="text-center font-body text-sm text-[#525252] pt-1">
               Already have an account?{' '}
               <Link
                 to="/login"
