@@ -8,10 +8,11 @@ const authRoutes = require('./routes/authRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const courseRoutes = require('./routes/courseRoutes');
 
-dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '.env') });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const HOST = '0.0.0.0';
 
 const parseAllowedOrigins = () => {
   const configured = [
@@ -36,11 +37,9 @@ app.set('trust proxy', 1);
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow same-origin/server-to-server requests (no Origin header), or configured/production origins cleanly
       if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ''))) {
         return callback(null, true);
       }
-      // If ALLOWED_ORIGINS is not explicitly locked down, allow live web deployments cleanly
       if (!process.env.ALLOWED_ORIGINS) {
         return callback(null, true);
       }
@@ -83,8 +82,8 @@ app.use((err, _req, res, _next) => {
 const startServer = async () => {
   try {
     await connectDB();
-    app.listen(PORT, () => {
-      console.log(`Server running on http://localhost:${PORT}`);
+    app.listen(PORT, HOST, () => {
+      console.log(`Server running on http://${HOST}:${PORT}`);
     });
   } catch (err) {
     console.error('Failed to start server:', err.message);
