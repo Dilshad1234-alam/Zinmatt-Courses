@@ -52,6 +52,16 @@ app.use(
 );
 app.use(express.json());
 
+// Ensure MongoDB connects in Vercel Serverless environment
+app.use(async (_req, _res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'zinmatt-courses-backend' });
 });
