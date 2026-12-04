@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Ticket,
   Trash2,
   Users,
   X,
@@ -31,6 +32,8 @@ import {
   ManageAccessModal,
 } from '../components/AdminModals';
 import HomepageManager from '../components/HomepageManager';
+import CouponsManager from '../components/CouponsManager';
+import { CouponFormModal, DeleteCouponModal } from '../components/CouponModals';
 import {
   DEFAULT_HOMEPAGE_CONTENT,
   normalizeHomepageContent,
@@ -40,6 +43,7 @@ const SIDEBAR_TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'courses', label: 'Courses Management', icon: BookOpen },
   { id: 'homepage', label: 'Homepage Management', icon: LayoutTemplate },
+  { id: 'coupons', label: 'Coupons Management', icon: Ticket },
   { id: 'enrollments', label: 'Enrollments & Orders', icon: Receipt },
   { id: 'users', label: 'Students & Access', icon: Users },
 ];
@@ -79,6 +83,14 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
   const [homepageVersion, setHomepageVersion] = useState(0);
   const [enrollments, setEnrollments] = useState([]);
   const [users, setUsers] = useState([]);
+  const [coupons, setCoupons] = useState([]);
+  const [couponSummary, setCouponSummary] = useState({
+    totalCoupons: 0,
+    activeCoupons: 0,
+    scheduledCount: 0,
+    expiringSoonCount: 0,
+    totalRedemptions: 0,
+  });
 
   const [enrollmentSearch, setEnrollmentSearch] = useState('');
   const [enrollmentTypeFilter, setEnrollmentTypeFilter] = useState('');
@@ -92,6 +104,8 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
 
   const [courseModalState, setCourseModalState] = useState(null);
   const [deletingCourse, setDeletingCourse] = useState(null);
+  const [couponModalState, setCouponModalState] = useState(null);
+  const [deletingCoupon, setDeletingCoupon] = useState(null);
   const [managingUser, setManagingUser] = useState(null);
 
   const availableDayNumbers = useMemo(
@@ -159,12 +173,13 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
           return;
         }
 
-        const [statsData, coursesData, homepageData] = await Promise.all([
+        const [statsData, coursesData, homepageData, couponsData] = await Promise.all([
           adminFetch('/stats', { signal: controller.signal }),
           adminFetch('/courses', { signal: controller.signal }),
           fetch(HOMEPAGE_API_BASE, { signal: controller.signal })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
+          adminFetch('/coupons', { signal: controller.signal }).catch(() => null),
         ]);
         if (cancelled) return;
 
@@ -175,6 +190,10 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
         if (homepageData?.homepage) {
           setHomepage(normalizeHomepageContent(homepageData.homepage));
           setHomepageVersion((v) => v + 1);
+        }
+        if (couponsData?.coupons) {
+          setCoupons(couponsData.coupons);
+          if (couponsData.summary) setCouponSummary(couponsData.summary);
         }
         setAuthorized(true);
       } catch (err) {
@@ -300,6 +319,89 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
     }
   }, []);
 
+  const loadCoupons = useCallback(async () => {
+    setLoadingTab(true);
+    setError('');
+    try {
+      const data = await adminFetch('/coupons');
+      setCoupons(data.coupons || []);
+      if (data.summary) setCouponSummary(data.summary);
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        navigate('/', { replace: true });
+        return;
+      }
+      setError(formatRequestError(err, 'Failed to load coupons.'));
+    } finally {
+      setLoadingTab(false);
+    }
+  }, [adminFetch, navigate]);
+
+  const handleSaveCoupon = async (couponId, payload) => {
+    setSavingAction(true);
+    setError('');
+    setNotice('');
+    try {
+      const isEditing = Boolean(couponId);
+      const data = await adminFetch(isEditing ? `/coupons/${couponId}` : '/coupons', {
+        method: isEditing ? 'PATCH' : 'POST',
+        body: JSON.stringify(payload),
+      });
+      setCouponModalState(null);
+      setNotice(
+        isEditing
+          ? `Updated coupon "${data.coupon.code}" successfully.`
+          : `Created coupon "${data.coupon.code}" successfully.`
+      );
+      await loadCoupons();
+    } catch (err) {
+      setError(formatRequestError(err, 'Unable to save coupon.'));
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  const handleToggleCouponActive = async (coupon) => {
+    if (!coupon?.id) return;
+    setSavingAction(true);
+    setError('');
+    setNotice('');
+    try {
+      const nextActive = !coupon.isActive;
+      const data = await adminFetch(`/coupons/${coupon.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      setNotice(
+        `Coupon "${data.coupon.code}" is now ${nextActive ? 'Active' : 'Paused'}.`
+      );
+      await loadCoupons();
+    } catch (err) {
+      setError(formatRequestError(err, 'Unable to update coupon status.'));
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  const handleDeleteCoupon = async (coupon) => {
+    if (!coupon?.id) return;
+    setSavingAction(true);
+    setError('');
+    setNotice('');
+    try {
+      const data = await adminFetch(`/coupons/${coupon.id}`, {
+        method: 'DELETE',
+      });
+      setDeletingCoupon(null);
+      setNotice(data.message || `Deleted coupon "${coupon.code}".`);
+      await loadCoupons();
+    } catch (err) {
+      setError(formatRequestError(err, 'Unable to delete coupon.'));
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
   const handleSaveHomepageSection = async (payload, successMsg) => {
     setSavingAction(true);
     setError('');
@@ -338,10 +440,11 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
       if (nextTab === 'overview') loadOverview();
       else if (nextTab === 'courses') loadCourses();
       else if (nextTab === 'homepage') loadHomepage();
+      else if (nextTab === 'coupons') loadCoupons();
       else if (nextTab === 'enrollments') loadEnrollments();
       else if (nextTab === 'users') loadUsers();
     },
-    [loadOverview, loadCourses, loadHomepage, loadEnrollments, loadUsers]
+    [loadOverview, loadCourses, loadHomepage, loadCoupons, loadEnrollments, loadUsers]
   );
 
   const handleSaveCourse = async (courseId, payload) => {
@@ -636,6 +739,17 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
               </button>
             )}
 
+            {activeTab === 'coupons' && (
+              <button
+                type="button"
+                onClick={() => setCouponModalState({ mode: 'create', coupon: null })}
+                className="inline-flex items-center gap-1.5 font-body text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Coupon</span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={loadingTab}
@@ -643,6 +757,7 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                 if (activeTab === 'overview') loadOverview();
                 else if (activeTab === 'courses') loadCourses();
                 else if (activeTab === 'homepage') loadHomepage();
+                else if (activeTab === 'coupons') loadCoupons();
                 else if (activeTab === 'enrollments') loadEnrollments();
                 else if (activeTab === 'users') loadUsers();
               }}
@@ -787,9 +902,16 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                               <span className="block text-xs text-[#525252]">{item.email}</span>
                             </td>
                             <td className="py-3.5 px-5 text-[#000000] font-medium">
-                              {item.isBundle || item.purchaseType === 'bundle_9_day'
-                                ? 'All Bundle Courses'
-                                : item.courseTitle}
+                              <span className="block">
+                                {item.isBundle || item.purchaseType === 'bundle_9_day'
+                                  ? 'All Bundle Courses'
+                                  : item.courseTitle}
+                              </span>
+                              {item.couponCode && (
+                                <span className="block text-xs font-semibold text-[#ff6100]">
+                                  Coupon: {item.couponCode}
+                                </span>
+                              )}
                             </td>
                             <td className="py-3.5 px-5 font-bold text-[#ff6100]">
                               {formatCurrency(item.amount)}
@@ -942,6 +1064,19 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
             />
           )}
 
+          {/* COUPONS MANAGEMENT TAB */}
+          {activeTab === 'coupons' && (
+            <CouponsManager
+              coupons={coupons}
+              summary={couponSummary}
+              saving={savingAction}
+              onOpenCreate={() => setCouponModalState({ mode: 'create', coupon: null })}
+              onOpenEdit={(coupon) => setCouponModalState({ mode: 'edit', coupon })}
+              onToggleActive={handleToggleCouponActive}
+              onOpenDelete={(coupon) => setDeletingCoupon(coupon)}
+            />
+          )}
+
           {/* ENROLLMENTS & ORDERS TAB */}
           {activeTab === 'enrollments' && (
             <section className="bg-[#ffffff] border border-[#e5e5e5] rounded-2xl overflow-hidden">
@@ -1024,9 +1159,16 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                             <span className="block text-xs text-[#525252]">{item.phone}</span>
                           </td>
                           <td className="py-3.5 px-5 text-[#000000] font-medium max-w-xs">
-                            {item.isBundle || item.purchaseType === 'bundle_9_day'
-                              ? 'All Bundle Courses'
-                              : item.courseTitle}
+                            <span className="block">
+                              {item.isBundle || item.purchaseType === 'bundle_9_day'
+                                ? 'All Bundle Courses'
+                                : item.courseTitle}
+                            </span>
+                            {item.couponCode && (
+                              <span className="block text-xs font-semibold text-[#ff6100]">
+                                Coupon: {item.couponCode}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3.5 px-5 font-bold text-[#ff6100] whitespace-nowrap">
                             {formatCurrency(item.amount)}
@@ -1036,8 +1178,14 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                             <span className="block">Pay: {item.razorpayPaymentId}</span>
                           </td>
                           <td className="py-3.5 px-5 whitespace-nowrap">
-                            <span className="inline-block font-body text-xs font-bold uppercase px-2.5 py-1 rounded-full bg-[#000000] text-[#ffffff]">
-                              {item.status}
+                            <span
+                              className={`inline-block font-body text-xs font-bold uppercase px-2.5 py-1 rounded-full ${
+                                item.status === 'free_coupon'
+                                  ? 'bg-[#ff6100] text-[#ffffff]'
+                                  : 'bg-[#000000] text-[#ffffff]'
+                              }`}
+                            >
+                              {item.status === 'free_coupon' ? 'FREE COUPON' : item.status}
                             </span>
                           </td>
                           <td className="py-3.5 px-5 text-xs text-[#525252] whitespace-nowrap">
@@ -1203,6 +1351,25 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
           course={deletingCourse}
           onClose={() => setDeletingCourse(null)}
           onConfirm={handleDeleteCourse}
+          deleting={savingAction}
+        />
+      )}
+
+      {couponModalState && (
+        <CouponFormModal
+          key={couponModalState.coupon?.id || 'create-new-coupon'}
+          coupon={couponModalState.coupon}
+          onClose={() => setCouponModalState(null)}
+          onSave={handleSaveCoupon}
+          saving={savingAction}
+        />
+      )}
+
+      {deletingCoupon && (
+        <DeleteCouponModal
+          coupon={deletingCoupon}
+          onClose={() => setDeletingCoupon(null)}
+          onConfirm={handleDeleteCoupon}
           deleting={savingAction}
         />
       )}

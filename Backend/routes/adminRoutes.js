@@ -12,6 +12,12 @@ const {
   updateUserAccess,
   updateUserRole,
 } = require('../controllers/adminController');
+const {
+  getAdminCoupons,
+  createCoupon,
+  updateCoupon,
+  deleteCoupon,
+} = require('../controllers/couponController');
 
 const router = express.Router();
 
@@ -37,5 +43,9 @@ router.get('/enrollments', getEnrollments);
 router.get('/users', getUsers);
 router.patch('/users/:id/access', updateUserAccess);
 router.patch('/users/:id/role', updateUserRole);
+router.get('/coupons', getAdminCoupons);
+router.post('/coupons', createCoupon);
+router.patch('/coupons/:id', updateCoupon);
+router.delete('/coupons/:id', deleteCoupon);
 
 module.exports = router;

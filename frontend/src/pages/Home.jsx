@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Sparkles,
   Star,
+  Tag,
   Trash2,
   TrendingUp,
   UserCheck,
@@ -461,12 +462,17 @@ export function InlineModal({
   onPurchaseSuccess,
   onOpenPreview,
 }) {
-  const { user, token, refreshMe, openAuthModal } = useAuth();
+  const { user, token, refreshMe, updateAuthUser, openAuthModal } = useAuth();
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [checkoutDone, setCheckoutDone] = useState(false);
   const [fullName, setFullName] = useState(() => user?.name || '');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState(() => user?.email || '');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponError, setCouponError] = useState('');
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
+  const [freeUnlockedCouponCode, setFreeUnlockedCouponCode] = useState('');
   const [isPaying, setIsPaying] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [purchasedDayIdForPreview, setPurchasedDayIdForPreview] = useState(null);
@@ -482,9 +488,172 @@ export function InlineModal({
   const isBundleInCart = cartItems.some(
     (item) => item.id === fullProgramDetails.id || item.isBundle === true
   );
-  const cartTotal = isBundleInCart
+  const cartSubtotal = isBundleInCart
     ? fullProgramDetails.price
     : cartItems.reduce((sum, item) => sum + (item.price ?? 199), 0);
+
+  const isCouponScopeValid = appliedCoupon
+    ? appliedCoupon.applicableTo === 'ALL' ||
+      !appliedCoupon.applicableTo ||
+      (appliedCoupon.applicableTo === 'BUNDLE' && isBundleInCart) ||
+      (appliedCoupon.applicableTo === 'SINGLE_DAY' && !isBundleInCart)
+    : false;
+
+  const discountAmount = (() => {
+    if (!appliedCoupon || !isCouponScopeValid) return 0;
+    const type = appliedCoupon.discountType || 'PERCENTAGE';
+    if (type === 'FULL_FREE') return cartSubtotal;
+    if (type === 'FIXED') {
+      return Math.min(cartSubtotal, Math.max(0, Math.round(appliedCoupon.discountValue || 0)));
+    }
+    const pct = Math.min(100, Math.max(0, Number(appliedCoupon.discountValue ?? appliedCoupon.discountPercent ?? 0)));
+    return pct === 100
+      ? cartSubtotal
+      : Math.min(cartSubtotal, Math.round((cartSubtotal * pct) / 100));
+  })();
+  const cartTotal = Math.max(0, cartSubtotal - discountAmount);
+
+  const getCartOrderPayload = () => {
+    const activeCourseList = courses.length > 0 ? courses : programDays;
+    const orderedDayIds = isBundleInCart
+      ? activeCourseList.map((dayItem) => dayItem.id)
+      : cartItems.map((item) => item.id);
+    const resolvedPurchaseType = isBundleInCart ? 'bundle_9_day' : 'single_day';
+    return { activeCourseList, orderedDayIds, resolvedPurchaseType };
+  };
+
+  const handleApplyCoupon = async () => {
+    setCouponError('');
+    setPaymentError('');
+    const normalizedCode = couponInput.trim().toUpperCase();
+
+    if (!normalizedCode) {
+      setCouponError('Please enter a coupon code.');
+      return;
+    }
+
+    if (!token || !user) {
+      onClose();
+      openAuthModal('login');
+      return;
+    }
+
+    const { orderedDayIds, resolvedPurchaseType } = getCartOrderPayload();
+    setIsApplyingCoupon(true);
+    try {
+      const res = await fetch(`${PAYMENTS_API_BASE}/validate-coupon`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          couponCode: normalizedCode,
+          purchaseType: resolvedPurchaseType,
+          isBundle: isBundleInCart,
+          dayIds: orderedDayIds,
+          items: cartItems,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.valid) {
+        setAppliedCoupon(null);
+        setCouponError(
+          data.message || 'Invalid or expired coupon code. Please check and try again.'
+        );
+        return;
+      }
+
+      setCouponInput(data.couponCode || normalizedCode);
+      setAppliedCoupon({
+        code: data.couponCode || normalizedCode,
+        label: data.label || 'Coupon Applied',
+        discountType: data.discountType || 'FULL_FREE',
+        discountValue: Number(data.discountValue ?? data.discountPercent ?? 100),
+        applicableTo: data.applicableTo || 'ALL',
+        discountPercent: Number(data.discountPercent ?? 100),
+        originalAmount: Number(data.originalAmount ?? cartSubtotal),
+        discountAmount: Number(data.discountAmount ?? cartSubtotal),
+        finalAmount: Number(data.finalAmount ?? 0),
+      });
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(formatRequestError(err, 'Unable to validate coupon right now.'));
+    } finally {
+      setIsApplyingCoupon(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError('');
+    setPaymentError('');
+  };
+
+  const handleFreeCouponCheckout = async ({ cleanName, cleanPhone, cleanEmail }) => {
+    const { activeCourseList, orderedDayIds, resolvedPurchaseType } = getCartOrderPayload();
+
+    setIsPaying(true);
+    try {
+      const res = await fetch(`${PAYMENTS_API_BASE}/free-checkout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          couponCode: appliedCoupon.code,
+          purchaseType: resolvedPurchaseType,
+          isBundle: isBundleInCart,
+          dayIds: orderedDayIds,
+          items: cartItems,
+          fullName: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+          customer: {
+            name: cleanName,
+            phone: cleanPhone,
+            email: cleanEmail,
+          },
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.message || data.error || 'Failed to apply free course coupon.');
+      }
+
+      if (data.user) {
+        updateAuthUser?.(data.user);
+      }
+      await refreshMe(token);
+
+      const allUnlockedSlugs = Array.from(
+        new Set([
+          ...orderedDayIds,
+          ...activeCourseList.map((dayItem) => dayItem.id),
+        ])
+      );
+      onPurchaseSuccess?.(
+        data.hasFullBundle ? allUnlockedSlugs : orderedDayIds,
+        cleanEmail
+      );
+      setFreeUnlockedCouponCode(appliedCoupon.code);
+      setPurchasedDayIdForPreview(orderedDayIds[0] || activeCourseList[0]?.id || 'day-1');
+      onClearCart();
+      setAppliedCoupon(null);
+      setCouponInput('');
+      setCheckoutDone(true);
+    } catch (err) {
+      setPaymentError(
+        formatRequestError(err, 'Unable to unlock free course access. Please try again.')
+      );
+    } finally {
+      setIsPaying(false);
+    }
+  };
 
   const handleRazorpayCheckout = async (e) => {
     e.preventDefault();
@@ -513,11 +682,14 @@ export function InlineModal({
       return;
     }
 
-    const activeCourseList = courses.length > 0 ? courses : programDays;
-    const orderedDayIds = isBundleInCart
-      ? activeCourseList.map((dayItem) => dayItem.id)
-      : cartItems.map((item) => item.id);
-    const resolvedPurchaseType = isBundleInCart ? 'bundle_9_day' : 'single_day';
+    if (appliedCoupon && isCouponScopeValid && cartTotal === 0) {
+      await handleFreeCouponCheckout({ cleanName, cleanPhone, cleanEmail });
+      return;
+    }
+
+    const { orderedDayIds, resolvedPurchaseType } = getCartOrderPayload();
+    const activeCouponCode =
+      appliedCoupon && isCouponScopeValid ? appliedCoupon.code : '';
 
     setIsPaying(true);
     try {
@@ -534,6 +706,7 @@ export function InlineModal({
         },
         body: JSON.stringify({
           amount: cartTotal,
+          couponCode: activeCouponCode || undefined,
           currency: 'INR',
           purchaseType: resolvedPurchaseType,
           isBundle: isBundleInCart,
@@ -617,6 +790,7 @@ export function InlineModal({
                 razorpay_signature: razorpayResponse.razorpay_signature,
                 purchaseType: resolvedPurchaseType,
                 isBundle: isBundleInCart,
+                couponCode: activeCouponCode || undefined,
                 items: cartItems,
                 dayIds: orderedDayIds,
                 email: cleanEmail,
@@ -641,6 +815,8 @@ export function InlineModal({
             onPurchaseSuccess?.(orderedDayIds, cleanEmail);
             setPurchasedDayIdForPreview(orderedDayIds[0] || 'day-1');
             onClearCart();
+            setAppliedCoupon(null);
+            setCouponInput('');
             setCheckoutDone(true);
           } catch (err) {
             setPaymentError(
@@ -808,10 +984,14 @@ export function InlineModal({
               <div className="bg-[#f8f8f8] border border-[#ff6100] rounded-xl p-4 text-center space-y-2.5">
                 <CheckCircle2 className="w-8 h-8 text-[#ff6100] mx-auto" />
                 <h4 className="font-heading font-bold text-base text-[#000000]">
-                  Payment Verified &amp; Enrolled!
+                  {freeUnlockedCouponCode
+                    ? 'Free Course Access Unlocked!'
+                    : 'Payment Verified & Enrolled!'}
                 </h4>
                 <p className="font-body text-xs text-[#525252] leading-relaxed">
-                  Thank you for choosing Zinmatt Courses. Your course access is unlocked.
+                  {freeUnlockedCouponCode
+                    ? `Coupon ${freeUnlockedCouponCode} applied (₹0 payable). All 9 Program Days & lessons are now unlocked on your account.`
+                    : 'Thank you for choosing Zinmatt Courses. Your course access is unlocked.'}
                 </p>
                 <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2">
                   {purchasedDayIdForPreview && (
@@ -864,7 +1044,7 @@ export function InlineModal({
               </div>
             ) : (
               <>
-                <div className="space-y-2.5 max-h-52 overflow-y-auto pr-0.5">
+                <div className="space-y-2.5 max-h-44 overflow-y-auto pr-0.5">
                   {cartItems.map((item) => (
                     <div
                       key={item.id}
@@ -895,17 +1075,101 @@ export function InlineModal({
                   ))}
                 </div>
 
+                {/* Subtotal & Coupon Code */}
+                <div className="pt-3 border-t border-[#e5e5e5] space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-body text-[#525252]">
+                    <span>Subtotal</span>
+                    <span className="font-semibold text-[#000000]">
+                      ₹{cartSubtotal.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  {appliedCoupon && isCouponScopeValid ? (
+                    <div className="flex items-center justify-between gap-2 bg-[#f8f8f8] border border-[#ff6100] rounded-xl px-3 py-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
+                          <Tag className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-body text-xs font-bold text-[#000000] truncate">
+                            {appliedCoupon.code} Applied ({appliedCoupon.label})
+                          </p>
+                          <p className="font-body text-[11px] text-[#525252] truncate">
+                            Discount: -₹{discountAmount.toLocaleString('en-IN')}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCoupon}
+                        className="font-body text-xs font-semibold text-[#525252] hover:text-[#000000] border border-[#e5e5e5] bg-[#ffffff] px-2.5 py-1 rounded-lg cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <Tag className="w-3.5 h-3.5 text-[#525252] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={couponInput}
+                            onChange={(e) => {
+                              setCouponInput(e.target.value.toUpperCase());
+                              if (couponError) setCouponError('');
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleApplyCoupon();
+                              }
+                            }}
+                            placeholder="Have a coupon code?"
+                            aria-label="Coupon code"
+                            className="w-full font-body text-xs sm:text-sm uppercase bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg pl-8 pr-3 py-2 text-[#000000] placeholder-[#525252] placeholder:normal-case focus:outline-none focus:border-[#ff6100]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isApplyingCoupon}
+                          onClick={handleApplyCoupon}
+                          className="font-body text-xs sm:text-sm font-semibold bg-[#000000] hover:bg-[#ff6100] disabled:opacity-60 text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
+                        >
+                          {isApplyingCoupon ? 'Applying...' : 'Apply'}
+                        </button>
+                      </div>
+
+                      {couponError && (
+                        <p
+                          role="alert"
+                          className="font-body text-xs font-medium text-[#ff6100]"
+                        >
+                          {couponError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <form
                   onSubmit={handleRazorpayCheckout}
-                  className="pt-3.5 border-t border-[#e5e5e5] space-y-3"
+                  className="pt-3 border-t border-[#e5e5e5] space-y-3"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-body text-sm font-semibold text-[#525252]">
                       Total Payable
                     </span>
-                    <span className="font-heading font-bold text-xl text-[#ff6100]">
-                      ₹{cartTotal.toLocaleString('en-IN')}
-                    </span>
+                    <div className="flex items-baseline gap-2">
+                      {appliedCoupon && cartSubtotal > cartTotal && (
+                        <span className="font-body text-xs font-semibold text-[#525252] line-through">
+                          ₹{cartSubtotal.toLocaleString('en-IN')}
+                        </span>
+                      )}
+                      <span className="font-heading font-bold text-xl text-[#ff6100]">
+                        ₹{cartTotal.toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </div>
 
                   {paymentError && (
@@ -949,43 +1213,65 @@ export function InlineModal({
                     disabled={isPaying}
                     className="w-full font-body font-semibold text-sm bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
                   >
-                    {/* Razorpay Bolt Mark */}
-                    <svg
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                      className="w-4 h-4 fill-current shrink-0"
-                    >
-                      <path d="M14.5 2L5 13h6l-1.5 9L19 11h-6l1.5-9z" />
-                    </svg>
-                    <span>
-                      {isPaying
-                        ? 'Opening Razorpay...'
-                        : `Pay with Razorpay • ₹${cartTotal.toLocaleString('en-IN')}`}
-                    </span>
-                  </button>
-
-                  {/* PhonePe & Razorpay Payment Badges */}
-                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs font-body text-[#525252]">
-                    <span>UPI, Cards &amp; NetBanking supported</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="inline-flex items-center gap-1 bg-[#f8f8f8] border border-[#e5e5e5] px-2 py-0.5 rounded-md font-bold text-[#000000]">
-                        <span className="w-3.5 h-3.5 rounded-full bg-[#ff6100] text-[#ffffff] text-[9px] font-extrabold inline-flex items-center justify-center">
-                          Pe
+                    {appliedCoupon && cartTotal === 0 ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          {isPaying
+                            ? 'Unlocking Free Access...'
+                            : 'Claim Free Course Access · ₹0'}
                         </span>
-                        <span>PhonePe</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 bg-[#000000] text-[#ffffff] px-2 py-0.5 rounded-md font-bold">
+                      </>
+                    ) : (
+                      <>
+                        {/* Razorpay Bolt Mark */}
                         <svg
                           viewBox="0 0 24 24"
                           aria-hidden="true"
-                          className="w-2.5 h-2.5 fill-[#ff6100] shrink-0"
+                          className="w-4 h-4 fill-current shrink-0"
                         >
                           <path d="M14.5 2L5 13h6l-1.5 9L19 11h-6l1.5-9z" />
                         </svg>
-                        <span>Razorpay</span>
+                        <span>
+                          {isPaying
+                            ? 'Opening Razorpay...'
+                            : `Pay with Razorpay • ₹${cartTotal.toLocaleString('en-IN')}`}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Payment Badges or Free Unlock Guarantee */}
+                  {appliedCoupon && cartTotal === 0 ? (
+                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs font-body text-[#525252]">
+                      <span>100% free coupon unlock &bull; Day 1–9 instant access</span>
+                      <span className="inline-flex items-center gap-1 bg-[#000000] text-[#ffffff] px-2.5 py-0.5 rounded-md font-bold">
+                        ₹0 Free Unlock
                       </span>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs font-body text-[#525252]">
+                      <span>UPI, Cards &amp; NetBanking supported</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="inline-flex items-center gap-1 bg-[#f8f8f8] border border-[#e5e5e5] px-2 py-0.5 rounded-md font-bold text-[#000000]">
+                          <span className="w-3.5 h-3.5 rounded-full bg-[#ff6100] text-[#ffffff] text-[9px] font-extrabold inline-flex items-center justify-center">
+                            Pe
+                          </span>
+                          <span>PhonePe</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 bg-[#000000] text-[#ffffff] px-2 py-0.5 rounded-md font-bold">
+                          <svg
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 fill-[#ff6100] shrink-0"
+                          >
+                            <path d="M14.5 2L5 13h6l-1.5 9L19 11h-6l1.5-9z" />
+                          </svg>
+                          <span>Razorpay</span>
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </form>
               </>
             )}

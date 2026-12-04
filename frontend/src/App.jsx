@@ -150,9 +150,24 @@ export default function App() {
   }, []);
 
   // Course ownership is strictly tied to the currently authenticated user session
-  const effectivePurchasedDayIds = useMemo(
-    () => (isAuthenticated ? toDaySlugs(user) : []),
-    [isAuthenticated, user]
+  const effectivePurchasedDayIds = useMemo(() => {
+    if (!isAuthenticated || !user) return [];
+    const slugSet = new Set(toDaySlugs(user));
+    if (user.hasFullBundle) {
+      for (const item of courses) {
+        if (item?.id) {
+          slugSet.add(String(item.id));
+        }
+      }
+    }
+    return Array.from(slugSet);
+  }, [isAuthenticated, user, courses]);
+
+  const hasFullBundleAccess = Boolean(
+    isAuthenticated &&
+      (user?.hasFullBundle ||
+        (courses.length > 0 &&
+          courses.every((item) => effectivePurchasedDayIds.includes(item.id))))
   );
 
   const visibleCartItems = useMemo(
@@ -399,6 +414,7 @@ export default function App() {
             <CourseDetailRoute
               courses={courses}
               isProgramInCart={isProgramInCart}
+              hasFullBundle={hasFullBundleAccess}
               purchasedDayIds={effectivePurchasedDayIds}
               onSelectDayForCart={handleSelectDayForCart}
               onSelectProgram={handleSelectProgram}
@@ -414,6 +430,7 @@ export default function App() {
             <CourseDetailRoute
               courses={courses}
               isProgramInCart={isProgramInCart}
+              hasFullBundle={hasFullBundleAccess}
               purchasedDayIds={effectivePurchasedDayIds}
               onSelectDayForCart={handleSelectDayForCart}
               onSelectProgram={handleSelectProgram}

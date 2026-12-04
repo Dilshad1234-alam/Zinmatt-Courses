@@ -7,6 +7,7 @@ const { ensureDefaultCoursesSeeded } = require('../utils/defaultCourses');
 const ALL_DAY_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const VALID_ROLES = new Set(['user', 'admin']);
 const VALID_PURCHASE_TYPES = new Set(['single_day', 'bundle_9_day']);
+const ENROLLMENT_COMPLETED_STATUSES = ['paid', 'free_coupon'];
 
 const isSafeMediaOrRouteUrl = (value) => {
   const url = String(value || '').trim();
@@ -75,6 +76,8 @@ const formatEnrollmentItem = (item, courseTitleMap) => {
     dayIds,
     courseTitle,
     amount: isBundle && item.amount === 1791 ? 999 : item.amount,
+    couponCode: item.couponCode || '',
+    paymentMethod: item.paymentMethod || 'razorpay',
     razorpayOrderId: item.razorpayOrderId,
     razorpayPaymentId: item.razorpayPaymentId,
     status: item.status,
@@ -313,7 +316,7 @@ const getStats = async (_req, res, next) => {
       courseTitleMap,
     ] = await Promise.all([
       Enrollment.aggregate([
-        { $match: { status: 'paid' } },
+        { $match: { status: { $in: ENROLLMENT_COMPLETED_STATUSES } } },
         {
           $group: {
             _id: null,
@@ -340,10 +343,10 @@ const getStats = async (_req, res, next) => {
           },
         },
       ]),
-      Enrollment.countDocuments({ status: 'paid' }),
+      Enrollment.countDocuments({ status: { $in: ENROLLMENT_COMPLETED_STATUSES } }),
       User.countDocuments(),
       Course.countDocuments({ isActive: true }),
-      Enrollment.find({ status: 'paid' }).sort({ createdAt: -1 }).limit(8).lean(),
+      Enrollment.find({ status: { $in: ENROLLMENT_COMPLETED_STATUSES } }).sort({ createdAt: -1 }).limit(8).lean(),
       buildCourseTitleMap(),
     ]);
 
@@ -545,6 +548,7 @@ const getEnrollments = async (req, res, next) => {
         { fullName: safeRegex },
         { email: safeRegex },
         { phone: safeRegex },
+        { couponCode: safeRegex },
         { razorpayOrderId: safeRegex },
         { razorpayPaymentId: safeRegex },
       ];

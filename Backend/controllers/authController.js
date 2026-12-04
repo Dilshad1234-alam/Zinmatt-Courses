@@ -126,7 +126,7 @@ const signUserToken = (userId) =>
 const syncUserAccess = async (user) => {
   const paidEnrollments = await Enrollment.find({
     email: user.email,
-    status: 'paid',
+    status: { $in: ['paid', 'free_coupon'] },
   });
 
   const revokedSet = new Set(user.revokedCourses || []);
@@ -134,7 +134,8 @@ const syncUserAccess = async (user) => {
   let hasBundle = Boolean(user.hasFullBundle);
 
   for (const enrollment of paidEnrollments) {
-    if (enrollment.purchaseType === 'bundle_9_day') {
+    if (enrollment.purchaseType === 'bundle_9_day' || enrollment.isBundle) {
+      hasBundle = hasBundle || revokedSet.size === 0;
       for (const id of ALL_DAY_IDS) {
         if (!revokedSet.has(id)) {
           courseSet.add(id);
@@ -154,7 +155,7 @@ const syncUserAccess = async (user) => {
         courseSet.add(id);
       }
     }
-  } else if (courseSet.size === ALL_DAY_IDS.length && revokedSet.size === 0) {
+  } else if (courseSet.size >= ALL_DAY_IDS.length && revokedSet.size === 0) {
     hasBundle = true;
   }
 

@@ -97,6 +97,7 @@ export default function CourseDetail({
   day,
   courses = programDays,
   isProgramInCart,
+  hasFullBundle = false,
   purchasedDayIds = [],
   onSelectDayForCart,
   onSelectProgram,
@@ -105,7 +106,11 @@ export default function CourseDetail({
   onOpenPreview,
 }) {
   const activeCourses = courses.length > 0 ? courses : programDays;
-  const isPurchased = purchasedDayIds.includes(day.id);
+  const isPurchased = hasFullBundle || purchasedDayIds.includes(day.id);
+  const ownsFullBundle =
+    hasFullBundle ||
+    (activeCourses.length > 0 &&
+      activeCourses.every((item) => purchasedDayIds.includes(item.id)));
   const [reviewsList, setReviewsList] = useState(() => googleReviews.slice(0, 4));
   const [ratingInput, setRatingInput] = useState(5);
   const [reviewerName, setReviewerName] = useState('');
@@ -294,15 +299,25 @@ export default function CourseDetail({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={onSelectProgram}
-                  className="border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] font-body text-sm sm:text-base font-semibold px-6 py-3.5 rounded-xl transition-colors cursor-pointer"
-                >
-                  {isProgramInCart
-                    ? `Buy Full Bundle • ₹${fullProgramDetails.price} (In Cart →)`
-                    : `Buy Full Bundle • ₹${fullProgramDetails.price}`}
-                </button>
+                {ownsFullBundle ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('/courses')}
+                    className="border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] font-body text-sm sm:text-base font-semibold px-6 py-3.5 rounded-xl transition-colors cursor-pointer"
+                  >
+                    All Courses Unlocked
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSelectProgram}
+                    className="border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] font-body text-sm sm:text-base font-semibold px-6 py-3.5 rounded-xl transition-colors cursor-pointer"
+                  >
+                    {isProgramInCart
+                      ? `Buy Full Bundle • ₹${fullProgramDetails.price} (In Cart →)`
+                      : `Buy Full Bundle • ₹${fullProgramDetails.price}`}
+                  </button>
+                )}
               </div>
             </div>
           </div>

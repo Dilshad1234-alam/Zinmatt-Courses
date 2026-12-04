@@ -173,6 +173,15 @@ export default function AuthProvider({ children }) {
     [applySession]
   );
 
+  const updateAuthUser = useCallback(
+    (nextUser) => {
+      if (!token || !nextUser) return null;
+      applySession(token, nextUser);
+      return nextUser;
+    },
+    [token, applySession]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -189,6 +198,7 @@ export default function AuthProvider({ children }) {
         openAuthModal,
         closeAuthModal,
         loginWithAuthResponse,
+        updateAuthUser,
         refreshMe,
         logout,
       }}

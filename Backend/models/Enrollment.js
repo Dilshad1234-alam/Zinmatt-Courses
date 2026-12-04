@@ -47,7 +47,27 @@ const enrollmentSchema = new mongoose.Schema(
     amount: {
       type: Number,
       required: [true, 'Amount is required'],
-      min: [1, 'Amount must be positive'],
+      min: [0, 'Amount cannot be negative'],
+    },
+    originalAmount: {
+      type: Number,
+      min: [0, 'Original amount cannot be negative'],
+    },
+    discountAmount: {
+      type: Number,
+      min: [0, 'Discount amount cannot be negative'],
+      default: 0,
+    },
+    couponCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: '',
+    },
+    paymentMethod: {
+      type: String,
+      enum: ['razorpay', 'free_coupon'],
+      default: 'razorpay',
     },
     razorpayOrderId: {
       type: String,
@@ -68,7 +88,7 @@ const enrollmentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['paid'],
+      enum: ['paid', 'free_coupon'],
       default: 'paid',
     },
   },

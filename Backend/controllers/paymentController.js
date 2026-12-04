@@ -3,10 +3,20 @@ const Razorpay = require('razorpay');
 const Enrollment = require('../models/Enrollment');
 const User = require('../models/User');
 const Course = require('../models/Course');
+const Coupon = require('../models/Coupon');
 const {
   buildCourseConfirmationEmailTemplate,
   sendBrevoEmail,
 } = require('../utils/sendEmail');
+const {
+  normalizeCouponCode,
+  ensureDefaultCouponsSeeded,
+  calculateCouponDiscount,
+  validateCouponForPurchase,
+  formatCouponLabel,
+  computeCouponStatus,
+  computeRemainingTime,
+} = require('../utils/coupons');
 
 const DAY_TITLES = {
   1: 'Day 1: How to Start Digital Product Selling Business',
@@ -24,6 +34,7 @@ const SINGLE_DAY_PRICE_INR = 199;
 const BUNDLE_9_DAY_PRICE_INR = 999;
 const BUNDLE_COURSE_TITLE = 'Bundle Courses All';
 const ALL_DAY_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const PAID_OR_UNLOCKED_STATUSES = ['paid', 'free_coupon'];
 const VALID_PURCHASE_TYPES = new Set(['single_day', 'bundle_9_day']);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -222,6 +233,286 @@ const collectUniquePurchasedDays = (enrollments) => {
   return Array.from(daySet).sort((a, b) => a - b);
 };
 
+const formatUserAccessPayload = (userDoc, purchasedCourses, hasFullBundle) => ({
+  id: userDoc._id,
+  name: userDoc.name,
+  email: userDoc.email,
+  avatar: userDoc.avatar || '',
+  role: userDoc.role === 'admin' ? 'admin' : 'user',
+  isEmailVerified: Boolean(userDoc.isEmailVerified),
+  hasGoogle: Boolean(userDoc.googleId),
+  purchasedCourses,
+  purchasedDayIds: purchasedCourses.map((id) => `day-${id}`),
+  hasFullBundle: Boolean(hasFullBundle),
+});
+
+/**
+ * POST /api/payments/validate-coupon
+ */
+const validateCoupon = async (req, res, next) => {
+  try {
+    const normalizedCode = normalizeCouponCode(req.body?.couponCode ?? req.body?.code);
+    if (!normalizedCode) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: 'Please enter a coupon code.',
+      });
+    }
+
+    await ensureDefaultCouponsSeeded();
+    const couponDoc = await Coupon.findOne({ code: normalizedCode }).lean();
+
+    let purchase = {
+      purchaseType: 'bundle_9_day',
+      isBundle: true,
+      amount: BUNDLE_9_DAY_PRICE_INR,
+    };
+
+    const hasPurchaseSelection =
+      req.body?.isBundle === true ||
+      req.body?.purchaseType !== undefined ||
+      (Array.isArray(req.body?.dayIds) && req.body.dayIds.length > 0) ||
+      (Array.isArray(req.body?.items) && req.body.items.length > 0);
+
+    if (hasPurchaseSelection) {
+      const resolved = resolvePurchaseDetails(req.body);
+      if (resolved.error) {
+        return res.status(400).json({
+          success: false,
+          valid: false,
+          message: resolved.error,
+        });
+      }
+      purchase = await applyLiveCoursePricing(resolved);
+    }
+
+    const check = validateCouponForPurchase(couponDoc, {
+      purchaseType: purchase.purchaseType,
+      isBundle: purchase.isBundle,
+      baseAmount: purchase.amount,
+    });
+
+    if (!check.valid) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: check.message,
+      });
+    }
+
+    const label = formatCouponLabel(couponDoc);
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      couponCode: couponDoc.code,
+      discountType: couponDoc.discountType,
+      discountValue: couponDoc.discountValue,
+      applicableTo: couponDoc.applicableTo || 'ALL',
+      label,
+      discountPercent: check.discountPercent,
+      unlocksFullAccess: Boolean(check.unlocksFullAccess),
+      originalAmount: check.originalAmount,
+      discountAmount: check.discountAmount,
+      finalAmount: check.finalAmount,
+      expiresAt: couponDoc.expiresAt,
+      message:
+        check.finalAmount === 0
+          ? `${couponDoc.code} applied! 100% discount — ₹0 payable.`
+          : `${couponDoc.code} applied! Discount ₹${check.discountAmount} — ₹${check.finalAmount} payable.`,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * POST /api/payments/free-checkout
+ * Validates a 100% free coupon in MongoDB, records a ₹0 Enrollment, and unlocks courses.
+ */
+const claimFreeCouponCheckout = async (req, res, next) => {
+  try {
+    const customer = validateCustomer(req.body);
+    if (customer.error) {
+      return res.status(400).json({ success: false, message: customer.error });
+    }
+
+    const normalizedCode = normalizeCouponCode(req.body?.couponCode ?? req.body?.code);
+    if (!normalizedCode) {
+      return res.status(400).json({ success: false, message: 'Please enter a coupon code.' });
+    }
+
+    await ensureDefaultCouponsSeeded();
+    const couponDoc = await Coupon.findOne({ code: normalizedCode }).lean();
+
+    const resolved = resolvePurchaseDetails(req.body);
+    if (resolved.error) {
+      return res.status(400).json({ success: false, message: resolved.error });
+    }
+    const purchase = await applyLiveCoursePricing(resolved);
+
+    const check = validateCouponForPurchase(couponDoc, {
+      purchaseType: purchase.purchaseType,
+      isBundle: purchase.isBundle,
+      baseAmount: purchase.amount,
+    });
+    if (!check.valid) {
+      return res.status(400).json({ success: false, message: check.message });
+    }
+    if (check.finalAmount !== 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Coupon does not cover 100% of this order. Please complete payment with Razorpay.',
+      });
+    }
+
+    const claimedCoupon = await Coupon.findOneAndUpdate(
+      {
+        _id: couponDoc._id,
+        isActive: true,
+        $or: [
+          { maxUses: null },
+          { maxUses: { $exists: false } },
+          { $expr: { $lt: ['$usedCount', '$maxUses'] } },
+        ],
+      },
+      { $inc: { usedCount: 1 } },
+      { new: true }
+    );
+
+    if (!claimedCoupon) {
+      return res.status(400).json({
+        success: false,
+        message: 'Coupon usage limit reached',
+      });
+    }
+
+    const accountEmail = String(req.user?.email || customer.email)
+      .trim()
+      .toLowerCase();
+
+    const activeCourses = await Course.find(
+      { isActive: true },
+      { dayNumber: 1 }
+    ).lean();
+    const activeDayIds = activeCourses
+      .map((c) => c.dayNumber)
+      .filter((n) => Number.isInteger(n) && n >= 1);
+
+    const grantsFullAccess =
+      Boolean(purchase.isBundle) ||
+      couponDoc.discountType === 'FULL_FREE' ||
+      couponDoc.applicableTo !== 'SINGLE_DAY';
+
+    const unlockedDayIds = grantsFullAccess
+      ? Array.from(
+          new Set([
+            ...ALL_DAY_IDS,
+            ...(purchase.dayIds || []),
+            ...activeDayIds,
+          ])
+        ).sort((a, b) => a - b)
+      : [...(purchase.dayIds || [])].sort((a, b) => a - b);
+
+    const isBundleOrder =
+      grantsFullAccess || unlockedDayIds.length >= ALL_DAY_IDS.length;
+    const resolvedCourseTitle = isBundleOrder
+      ? BUNDLE_COURSE_TITLE
+      : unlockedDayIds.map((id) => DAY_TITLES[id] || `Day ${id} Session`).join(', ');
+
+    const couponOrderId = `COUPON_ORD_${couponDoc.code}_${Date.now()}_${crypto
+      .randomBytes(3)
+      .toString('hex')
+      .toUpperCase()}`;
+    const couponPaymentId = `COUPON_PAY_${couponDoc.code}_${Date.now()}_${crypto
+      .randomBytes(3)
+      .toString('hex')
+      .toUpperCase()}`;
+
+    const enrollment = await Enrollment.create({
+      fullName: customer.fullName,
+      phone: customer.phone,
+      email: accountEmail,
+      purchaseType: isBundleOrder ? 'bundle_9_day' : 'single_day',
+      isBundle: isBundleOrder,
+      courseTitle: resolvedCourseTitle,
+      dayIds: unlockedDayIds,
+      amount: 0,
+      originalAmount: check.originalAmount,
+      discountAmount: check.discountAmount,
+      couponCode: couponDoc.code,
+      paymentMethod: 'free_coupon',
+      razorpayOrderId: couponOrderId,
+      razorpayPaymentId: couponPaymentId,
+      razorpaySignature: `FREE_COUPON_${couponDoc.code}`,
+      status: 'free_coupon',
+    });
+
+    const userFilter = req.user?._id ? { _id: req.user._id } : { email: accountEmail };
+    const userDoc = await User.findOne(userFilter);
+    let formattedUser = null;
+    let finalHasFullBundle = isBundleOrder;
+
+    if (userDoc) {
+      const revokedSet = new Set(userDoc.revokedCourses || []);
+      const mergedSet = new Set([...(userDoc.purchasedCourses || []), ...unlockedDayIds]);
+      for (const dayId of unlockedDayIds) {
+        revokedSet.delete(dayId);
+      }
+
+      const finalPurchasedCourses = Array.from(mergedSet).sort((a, b) => a - b);
+      finalHasFullBundle =
+        isBundleOrder ||
+        Boolean(userDoc.hasFullBundle) ||
+        (finalPurchasedCourses.length >= ALL_DAY_IDS.length && revokedSet.size === 0);
+
+      userDoc.purchasedCourses = finalPurchasedCourses;
+      userDoc.revokedCourses = Array.from(revokedSet).sort((a, b) => a - b);
+      userDoc.hasFullBundle = finalHasFullBundle;
+      await userDoc.save();
+      formattedUser = formatUserAccessPayload(
+        userDoc,
+        finalPurchasedCourses,
+        finalHasFullBundle
+      );
+    }
+
+    const frontendBase = String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(
+      /\/+$/,
+      ''
+    );
+    const ctaUrl = `${frontendBase}/courses`;
+
+    sendBrevoEmail({
+      toEmail: customer.email,
+      toName: customer.fullName,
+      subject: 'Course Access Unlocked — Welcome to Zinmatt Courses',
+      htmlContent: buildCourseConfirmationEmailTemplate({
+        fullName: customer.fullName,
+        courseTitle: `${resolvedCourseTitle} (Coupon: ${couponDoc.code})`,
+        amount: 0,
+        orderId: couponOrderId,
+        paymentId: couponPaymentId,
+        ctaUrl,
+      }),
+      textContent: `Hi ${customer.fullName},\n\nYour free coupon (${couponDoc.code}) has unlocked ${resolvedCourseTitle}.\nAmount Paid: INR 0\nOrder ID: ${couponOrderId}\nReference ID: ${couponPaymentId}\nStart learning: ${ctaUrl}\n\n- Zinmatt Courses`,
+    }).catch((mailErr) => {
+      console.error('Brevo free coupon confirmation email failed:', mailErr.message);
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `${couponDoc.code} applied! Course access unlocked.`,
+      enrollment,
+      purchasedDayIds: unlockedDayIds,
+      hasFullBundle: finalHasFullBundle,
+      user: formattedUser,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 /**
  * POST /api/payments/create-order
  */
@@ -238,12 +529,40 @@ const createOrder = async (req, res, next) => {
     }
     const purchase = await applyLiveCoursePricing(resolved);
 
+    let payableAmount = purchase.amount;
+    let originalAmount = purchase.amount;
+    let discountAmount = 0;
+    let appliedCouponCode = '';
+
+    const rawCoupon = normalizeCouponCode(req.body?.couponCode ?? req.body?.code);
+    if (rawCoupon) {
+      await ensureDefaultCouponsSeeded();
+      const couponDoc = await Coupon.findOne({ code: rawCoupon }).lean();
+      const check = validateCouponForPurchase(couponDoc, {
+        purchaseType: purchase.purchaseType,
+        isBundle: purchase.isBundle,
+        baseAmount: purchase.amount,
+      });
+      if (!check.valid) {
+        return res.status(400).json({ message: check.message });
+      }
+      if (check.finalAmount === 0) {
+        return res.status(400).json({
+          message: 'Final amount is ₹0 with this coupon. Use /api/payments/free-checkout instead.',
+        });
+      }
+      payableAmount = check.finalAmount;
+      originalAmount = check.originalAmount;
+      discountAmount = check.discountAmount;
+      appliedCouponCode = couponDoc.code;
+    }
+
     const credentials = getRazorpayCredentials();
     if (credentials.error) {
       return res.status(500).json({ message: credentials.error });
     }
 
-    const amountInPaise = purchase.amount * 100;
+    const amountInPaise = payableAmount * 100;
     const razorpay = new Razorpay({
       key_id: credentials.keyId,
       key_secret: credentials.keySecret,
@@ -260,12 +579,16 @@ const createOrder = async (req, res, next) => {
         purchaseType: purchase.purchaseType,
         isBundle: String(Boolean(purchase.isBundle)),
         dayIds: purchase.dayIds.join(','),
+        couponCode: appliedCouponCode,
       },
     });
 
     return res.status(201).json({
       orderId: order.id,
-      amount: purchase.amount,
+      amount: payableAmount,
+      originalAmount,
+      discountAmount,
+      couponCode: appliedCouponCode,
       amountInPaise: order.amount,
       currency: order.currency,
       keyId: credentials.keyId,
@@ -343,6 +666,22 @@ const verifyPayment = async (req, res, next) => {
           .map((id) => DAY_TITLES[id] || `Day ${id} Session`)
           .join(', ');
 
+    const rawCoupon = normalizeCouponCode(req.body?.couponCode ?? req.body?.code);
+    let appliedCouponDoc = null;
+    let finalPaidAmount = purchase.amount;
+    let originalAmount = purchase.amount;
+    let discountAmount = 0;
+
+    if (rawCoupon) {
+      appliedCouponDoc = await Coupon.findOne({ code: rawCoupon }).lean();
+      if (appliedCouponDoc) {
+        const discountInfo = calculateCouponDiscount(appliedCouponDoc, purchase.amount);
+        originalAmount = discountInfo.originalAmount;
+        discountAmount = discountInfo.discountAmount;
+        finalPaidAmount = Math.max(1, discountInfo.finalAmount);
+      }
+    }
+
     let enrollment = await Enrollment.findOne({ razorpayPaymentId });
     let isNewEnrollment = false;
     if (!enrollment) {
@@ -354,18 +693,29 @@ const verifyPayment = async (req, res, next) => {
         isBundle: isBundleOrder,
         courseTitle: resolvedCourseTitle,
         dayIds: purchase.dayIds,
-        amount: purchase.amount,
+        amount: finalPaidAmount,
+        originalAmount,
+        discountAmount,
+        couponCode: appliedCouponDoc ? appliedCouponDoc.code : '',
+        paymentMethod: 'razorpay',
         razorpayOrderId,
         razorpayPaymentId,
         razorpaySignature,
         status: 'paid',
       });
       isNewEnrollment = true;
+
+      if (appliedCouponDoc) {
+        await Coupon.updateOne(
+          { _id: appliedCouponDoc._id },
+          { $inc: { usedCount: 1 } }
+        ).catch(() => {});
+      }
     }
 
     const paidEnrollments = await Enrollment.find({
       email: accountEmail,
-      status: 'paid',
+      status: { $in: PAID_OR_UNLOCKED_STATUSES },
     }).sort({ createdAt: -1 });
 
     const userDoc = await User.findOne({ email: accountEmail });
@@ -415,12 +765,12 @@ const verifyPayment = async (req, res, next) => {
         htmlContent: buildCourseConfirmationEmailTemplate({
           fullName: customer.fullName,
           courseTitle,
-          amount: purchase.amount,
+          amount: finalPaidAmount,
           orderId: razorpayOrderId,
           paymentId: razorpayPaymentId,
           ctaUrl,
         }),
-        textContent: `Hi ${customer.fullName},\n\nYour enrollment is confirmed for ${courseTitle}.\nAmount Paid: INR ${purchase.amount}\nOrder ID: ${razorpayOrderId}\nPayment ID: ${razorpayPaymentId}\nStart learning: ${ctaUrl}\n\n- Zinmatt Courses`,
+        textContent: `Hi ${customer.fullName},\n\nYour enrollment is confirmed for ${courseTitle}.\nAmount Paid: INR ${finalPaidAmount}\nOrder ID: ${razorpayOrderId}\nPayment ID: ${razorpayPaymentId}\nStart learning: ${ctaUrl}\n\n- Zinmatt Courses`,
       }).catch((mailErr) => {
         console.error('Brevo course confirmation email failed:', mailErr.message);
       });
@@ -451,7 +801,7 @@ const getUserPurchases = async (req, res, next) => {
 
     const enrollments = await Enrollment.find({
       email,
-      status: 'paid',
+      status: { $in: PAID_OR_UNLOCKED_STATUSES },
     }).sort({ createdAt: -1 });
 
     const revokedSet = new Set(req.user?.revokedCourses || []);
@@ -468,7 +818,7 @@ const getUserPurchases = async (req, res, next) => {
     const purchasedDayIds = Array.from(mergedSet).sort((a, b) => a - b);
     const hasFullBundle =
       Boolean(req.user?.hasFullBundle) ||
-      (purchasedDayIds.length === ALL_DAY_IDS.length && revokedSet.size === 0);
+      (purchasedDayIds.length >= ALL_DAY_IDS.length && revokedSet.size === 0);
 
     return res.status(200).json({
       success: true,
@@ -518,8 +868,8 @@ const getCoursePreviewAccess = async (req, res, next) => {
     if (!hasAccess && !revokedByAdmin) {
       const enrollment = await Enrollment.findOne({
         email: user.email,
-        status: 'paid',
-        $or: [{ purchaseType: 'bundle_9_day' }, { dayIds: dayNum }],
+        status: { $in: PAID_OR_UNLOCKED_STATUSES },
+        $or: [{ purchaseType: 'bundle_9_day' }, { isBundle: true }, { dayIds: dayNum }],
       });
       hasAccess = Boolean(enrollment);
     }
@@ -553,6 +903,8 @@ const getCoursePreviewAccess = async (req, res, next) => {
 };
 
 module.exports = {
+  validateCoupon,
+  claimFreeCouponCheckout,
   createOrder,
   verifyPayment,
   getUserPurchases,
@@ -563,5 +915,9 @@ module.exports = {
     validateCustomer,
     resolvePurchaseDetails,
     verifyHmacSignature,
+    calculateCouponDiscount,
+    validateCouponForPurchase,
+    computeCouponStatus,
+    computeRemainingTime,
   },
 };
