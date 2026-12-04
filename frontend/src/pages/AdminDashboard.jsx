@@ -6,6 +6,7 @@ import {
   Edit3,
   IndianRupee,
   LayoutDashboard,
+  LayoutTemplate,
   LogOut,
   Menu,
   Plus,
@@ -20,6 +21,7 @@ import {
 import {
   ADMIN_API_BASE,
   AUTH_API_BASE,
+  HOMEPAGE_API_BASE,
   formatRequestError,
   useAuth,
 } from '../context/AuthContext';
@@ -28,10 +30,16 @@ import {
   DeleteCourseModal,
   ManageAccessModal,
 } from '../components/AdminModals';
+import HomepageManager from '../components/HomepageManager';
+import {
+  DEFAULT_HOMEPAGE_CONTENT,
+  normalizeHomepageContent,
+} from '../data/homepageDefaults';
 
 const SIDEBAR_TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'courses', label: 'Courses Management', icon: BookOpen },
+  { id: 'homepage', label: 'Homepage Management', icon: LayoutTemplate },
   { id: 'enrollments', label: 'Enrollments & Orders', icon: Receipt },
   { id: 'users', label: 'Students & Access', icon: Users },
 ];
@@ -50,7 +58,7 @@ const formatDate = (value) => {
   });
 };
 
-export default function AdminDashboard({ onCoursesUpdated }) {
+export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) {
   const navigate = useNavigate();
   const { user, token, authLoading, logout, refreshMe, loginWithAuthResponse } = useAuth();
 
@@ -67,6 +75,8 @@ export default function AdminDashboard({ onCoursesUpdated }) {
   });
   const [recentEnrollments, setRecentEnrollments] = useState([]);
   const [courses, setCourses] = useState([]);
+  const [homepage, setHomepage] = useState(DEFAULT_HOMEPAGE_CONTENT);
+  const [homepageVersion, setHomepageVersion] = useState(0);
   const [enrollments, setEnrollments] = useState([]);
   const [users, setUsers] = useState([]);
 
@@ -149,9 +159,12 @@ export default function AdminDashboard({ onCoursesUpdated }) {
           return;
         }
 
-        const [statsData, coursesData] = await Promise.all([
+        const [statsData, coursesData, homepageData] = await Promise.all([
           adminFetch('/stats', { signal: controller.signal }),
           adminFetch('/courses', { signal: controller.signal }),
+          fetch(HOMEPAGE_API_BASE, { signal: controller.signal })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
         ]);
         if (cancelled) return;
 
@@ -159,6 +172,10 @@ export default function AdminDashboard({ onCoursesUpdated }) {
         setStats(statsData.stats);
         setRecentEnrollments(statsData.recentEnrollments || []);
         setCourses(coursesData.courses || []);
+        if (homepageData?.homepage) {
+          setHomepage(normalizeHomepageContent(homepageData.homepage));
+          setHomepageVersion((v) => v + 1);
+        }
         setAuthorized(true);
       } catch (err) {
         if (cancelled) return;
@@ -265,16 +282,66 @@ export default function AdminDashboard({ onCoursesUpdated }) {
     [adminFetch, userSearch, userRoleFilter, navigate]
   );
 
+  const loadHomepage = useCallback(async () => {
+    setLoadingTab(true);
+    setError('');
+    try {
+      const res = await fetch(HOMEPAGE_API_BASE);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to load homepage content.');
+      }
+      setHomepage(normalizeHomepageContent(data.homepage));
+      setHomepageVersion((v) => v + 1);
+    } catch (err) {
+      setError(formatRequestError(err, 'Failed to load homepage content.'));
+    } finally {
+      setLoadingTab(false);
+    }
+  }, []);
+
+  const handleSaveHomepageSection = async (payload, successMsg) => {
+    setSavingAction(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch(HOMEPAGE_API_BASE, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403) {
+        navigate('/', { replace: true });
+        return;
+      }
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Unable to update homepage content.');
+      }
+      setHomepage(normalizeHomepageContent(data.homepage));
+      setNotice(successMsg || 'Homepage content updated.');
+      onHomepageUpdated?.();
+    } catch (err) {
+      setError(formatRequestError(err, 'Unable to update homepage content.'));
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
   const switchTab = useCallback(
     (nextTab) => {
       setNotice('');
       setActiveTab(nextTab);
       if (nextTab === 'overview') loadOverview();
       else if (nextTab === 'courses') loadCourses();
+      else if (nextTab === 'homepage') loadHomepage();
       else if (nextTab === 'enrollments') loadEnrollments();
       else if (nextTab === 'users') loadUsers();
     },
-    [loadOverview, loadCourses, loadEnrollments, loadUsers]
+    [loadOverview, loadCourses, loadHomepage, loadEnrollments, loadUsers]
   );
 
   const handleSaveCourse = async (courseId, payload) => {
@@ -575,6 +642,7 @@ export default function AdminDashboard({ onCoursesUpdated }) {
               onClick={() => {
                 if (activeTab === 'overview') loadOverview();
                 else if (activeTab === 'courses') loadCourses();
+                else if (activeTab === 'homepage') loadHomepage();
                 else if (activeTab === 'enrollments') loadEnrollments();
                 else if (activeTab === 'users') loadUsers();
               }}
@@ -862,6 +930,16 @@ export default function AdminDashboard({ onCoursesUpdated }) {
                 </table>
               </div>
             </section>
+          )}
+
+          {/* HOMEPAGE MANAGEMENT TAB */}
+          {activeTab === 'homepage' && (
+            <HomepageManager
+              key={homepageVersion}
+              homepage={homepage}
+              onSaveSection={handleSaveHomepageSection}
+              saving={savingAction}
+            />
           )}
 
           {/* ENROLLMENTS & ORDERS TAB */}

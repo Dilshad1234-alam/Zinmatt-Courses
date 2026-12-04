@@ -7,6 +7,7 @@ const paymentRoutes = require('./routes/paymentRoutes');
 const authRoutes = require('./routes/authRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const courseRoutes = require('./routes/courseRoutes');
+const homepageRoutes = require('./routes/homepageRoutes');
 
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 
@@ -59,6 +60,7 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/courses', courseRoutes);
+app.use('/api/homepage', homepageRoutes);
 
 if (process.env.NODE_ENV === 'production') {
   const frontendDistPath = path.resolve(__dirname, '..', 'frontend', 'dist');

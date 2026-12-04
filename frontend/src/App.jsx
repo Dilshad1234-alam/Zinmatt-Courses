@@ -8,7 +8,16 @@ import {
   useParams,
 } from 'react-router-dom';
 import { fullProgramDetails, programDays } from './data/coursesData';
-import { COURSES_API_BASE, toDaySlugs, useAuth } from './context/AuthContext';
+import {
+  DEFAULT_HOMEPAGE_CONTENT,
+  normalizeHomepageContent,
+} from './data/homepageDefaults';
+import {
+  COURSES_API_BASE,
+  HOMEPAGE_API_BASE,
+  toDaySlugs,
+  useAuth,
+} from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AuthModal from './components/AuthModal';
@@ -71,8 +80,22 @@ export default function App() {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [courses, setCourses] = useState(programDays);
+  const [homepageContent, setHomepageContent] = useState(DEFAULT_HOMEPAGE_CONTENT);
   const [cartItems, setCartItems] = useState([]);
   const [modalState, setModalState] = useState(null);
+
+  const fetchPublicHomepage = useCallback(async () => {
+    try {
+      const res = await fetch(HOMEPAGE_API_BASE);
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      if (data?.homepage) {
+        setHomepageContent(normalizeHomepageContent(data.homepage));
+      }
+    } catch {
+      // Keep fallback DEFAULT_HOMEPAGE_CONTENT if backend is offline
+    }
+  }, []);
 
   const fetchPublicCourses = useCallback(async () => {
     try {
@@ -111,6 +134,16 @@ export default function App() {
         }
       })
       .catch(() => {});
+
+    fetch(HOMEPAGE_API_BASE)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.homepage) {
+          setHomepageContent(normalizeHomepageContent(data.homepage));
+        }
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
@@ -327,6 +360,7 @@ export default function App() {
           element={
             <Home
               courses={courses}
+              homepageContent={homepageContent}
               filteredDays={filteredDays}
               totalDaysCount={courses.length}
               searchQuery={searchQuery}
@@ -339,6 +373,7 @@ export default function App() {
               onViewDayDetails={handleViewDayDetails}
               onOpenPreview={handleOpenPreview}
               onScrollToSection={handleScrollToSection}
+              onNavigate={handleNavigate}
             />
           }
         />
@@ -413,7 +448,15 @@ export default function App() {
           element={<Login onAuthSuccess={handleAuthSuccess} onAfterLogout={handleAfterLogout} />}
         />
         <Route path="/register" element={<Register onAuthSuccess={handleAuthSuccess} />} />
-        <Route path="/admin" element={<AdminDashboard onCoursesUpdated={fetchPublicCourses} />} />
+        <Route
+          path="/admin"
+          element={
+            <AdminDashboard
+              onCoursesUpdated={fetchPublicCourses}
+              onHomepageUpdated={fetchPublicHomepage}
+            />
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 

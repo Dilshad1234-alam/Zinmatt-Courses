@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Award,
+  Briefcase,
   Calendar,
   Check,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   Layers,
   MoreVertical,
   PlayCircle,
+  Rocket,
   SearchX,
   ShoppingCart,
   Sparkles,
@@ -25,69 +27,35 @@ import {
   PAYMENTS_API_BASE,
   useAuth,
 } from '../context/AuthContext';
+import { fullProgramDetails, programDays } from '../data/coursesData';
 import {
-  fullProgramDetails,
-  googleReviews,
-  programDays,
-  whyStudyCards,
-} from '../data/coursesData';
+  DEFAULT_HOMEPAGE_CONTENT,
+  normalizeHomepageContent,
+} from '../data/homepageDefaults';
 
 const whyStudyIconMap = {
   TrendingUp,
   Layers,
   Globe,
   Sparkles,
+  Award,
+  Rocket,
+  Briefcase,
+  Compass,
 };
 
-const programFaqs = [
-  {
-    id: 'faq-enroll',
-    question: 'How can I enroll in an individual day or the complete 9-Day Business & Career Program?',
-    answer:
-      'You can join any individual day session (Day 1 to Day 9) at ₹199 per day or unlock the full 9-Day Business & Career Program bundle at ₹999 directly from the program section, select your option, and complete enrollment seamlessly.',
-  },
-  {
-    id: 'faq-mentors',
-    question: 'Who are the mentors leading the 9-Day Business & Career Program?',
-    answer:
-      'Each day is led by practical mentors and domain practitioners—including Saurav Kumar (Digital Product Selling Business & Google Business Profile / SMM), Randheer Rawat (E-commerce & Quick Commerce), Chandan Singh (Marketplace Business), Nitish Prakash Surya (Digital Creator & Online Coaching), Sanjogita Lahiri (Artificial Intelligence), and Manish Rawat (Freelancing & Agency, Online Coaching, and Recap, Business Opportunities & Awards).',
-  },
-  {
-    id: 'faq-experience',
-    question: 'Do I need prior coding, marketing, or business experience?',
-    answer:
-      'No prior coding or advanced technical background is required. The 9-day roadmap starts from fundamentals and walks step-by-step through practical execution across digital products, e-commerce, marketplaces, creator content, AI workflows, freelancing, and coaching.',
-  },
-  {
-    id: 'faq-topics',
-    question: 'What topics are covered across the 9 days?',
-    answer:
-      'Day 1 covers Digital Product Selling Business, Day 2 covers E-commerce & Quick Commerce, Day 3 covers Marketplace Business, Day 4 covers Becoming a Digital Creator, Day 5 covers Google Business Profile & SMM, Day 6 covers Artificial Intelligence (AI), Day 7 covers Freelancing & Agency, Day 8 covers Online Coaching Business, and Day 9 covers Recap, Business Opportunities & Awards.',
-  },
-  {
-    id: 'faq-upgrade',
-    question: 'Can I start with a single day at ₹199 and upgrade to the full ₹999 bundle?',
-    answer:
-      'Yes. Learners can start with a specific day at ₹199 to explore a topic or choose the complete 9-day bundle at ₹999 to get structured access across all nine days of the program.',
-  },
-  {
-    id: 'faq-counseling',
-    question: 'How can I get guidance if I am unsure which track fits me best?',
-    answer:
-      'You can click Get Free Counseling right above this section to speak with a Zinmatt advisor and map out your 9-day learning plan for jobs, freelancing, or starting an online business.',
-  },
-];
-
 export function ReviewAvatar({ review }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const avatarSrc = review.avatarUrl || review.avatarImage || '';
+  const [failedSrc, setFailedSrc] = useState(null);
+  const imgFailed = !avatarSrc || failedSrc === avatarSrc;
 
-  if (imgFailed || !review.avatarImage) {
+  if (imgFailed) {
     return (
       <span
         className={`w-9 h-9 rounded-full font-body text-xs font-bold text-[#ffffff] flex items-center justify-center shrink-0 ${review.avatarDark ? 'bg-[#000000]' : 'bg-[#ff6100]'
           }`}
       >
-        {review.initial}
+        {review.initial || (review.name || 'S').charAt(0).toUpperCase()}
       </span>
     );
   }
@@ -95,11 +63,11 @@ export function ReviewAvatar({ review }) {
   return (
     <div className="w-9 h-9 rounded-full overflow-hidden border border-[#e5e5e5] bg-[#f8f8f8] shrink-0">
       <img
-        src={review.avatarImage}
+        src={avatarSrc}
         alt={review.name}
         loading="lazy"
         decoding="async"
-        onError={() => setImgFailed(true)}
+        onError={() => setFailedSrc(avatarSrc)}
         className="w-full h-full object-cover object-top"
       />
     </div>
@@ -1141,21 +1109,19 @@ export function InlineModal({
   );
 }
 
-const HERO_TEAM_SOURCES = [
-  '/image/zinmatt-team.png',
-  '/images/zinmatt-team.jpeg',
-];
-
-function HeroTeamVisual() {
+function HeroTeamVisual({ imageUrl }) {
+  const sources = Array.from(
+    new Set([imageUrl, '/image/zinmatt-team.png', '/images/zinmatt-team.jpeg'].filter(Boolean))
+  );
   const [srcIdx, setSrcIdx] = useState(0);
 
-  if (srcIdx >= HERO_TEAM_SOURCES.length) {
+  if (srcIdx >= sources.length) {
     return null;
   }
 
   return (
     <img
-      src={HERO_TEAM_SOURCES[srcIdx]}
+      src={sources[srcIdx]}
       alt="Zinmatt Mentors and Team"
       decoding="async"
       onError={() => setSrcIdx((prev) => prev + 1)}
@@ -1166,6 +1132,7 @@ function HeroTeamVisual() {
 
 export default function Home({
   courses = programDays,
+  homepageContent = DEFAULT_HOMEPAGE_CONTENT,
   filteredDays,
   totalDaysCount,
   searchQuery,
@@ -1178,7 +1145,11 @@ export default function Home({
   onViewDayDetails,
   onOpenPreview,
   onScrollToSection,
+  onNavigate,
 }) {
+  const cms = normalizeHomepageContent(homepageContent);
+  const { hero, leadMentor, whyStudy, faqs, googleReviews } = cms;
+
   const [activeIndex, setActiveIndex] = useState(0);
   const [openFaqIndex, setOpenFaqIndex] = useState(null);
   const [isReviewsPaused, setIsReviewsPaused] = useState(false);
@@ -1186,6 +1157,23 @@ export default function Home({
   const selectedDay = activeCourses[activeIndex] || activeCourses[0];
   const reviewsTrackRef = useRef(null);
   const manualScrollUntilRef = useRef(0);
+
+  const handleHeroCtaAction = (rawLink, defaultSection) => {
+    const target = String(rawLink || defaultSection || '').trim();
+    if (!target) {
+      onScrollToSection(defaultSection);
+      return;
+    }
+    if (/^https?:\/\//i.test(target)) {
+      window.open(target, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (target.startsWith('/')) {
+      onNavigate?.(target);
+      return;
+    }
+    onScrollToSection(target.replace(/^#/, ''));
+  };
 
   const handleToggleFaq = (index) => {
     setOpenFaqIndex((prev) => (prev === index ? null : index));
@@ -1270,7 +1258,7 @@ export default function Home({
         {/* Top Team Banner Visual */}
         <div className="relative w-full max-w-[1320px] mx-auto px-2 sm:px-4 pt-2 sm:pt-3 lg:pt-4">
           <div className="relative w-full aspect-[2479/1056] max-h-[220px] sm:max-h-[390px] lg:max-h-[490px] xl:max-h-[520px] mx-auto flex items-end justify-center overflow-hidden">
-            <HeroTeamVisual />
+            <HeroTeamVisual key={hero.imageUrl} imageUrl={hero.imageUrl} />
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 bottom-0 h-16 sm:h-24 bg-gradient-to-t from-[#000000] via-[#000000]/75 to-transparent"
@@ -1290,29 +1278,31 @@ export default function Home({
         <div className="relative z-10 w-full max-w-4xl mx-auto px-4 sm:px-6 text-center -mt-3 sm:-mt-5 lg:-mt-6">
 
           <h1 className="font-heading font-bold text-3xl sm:text-5xl lg:text-6xl text-[#ffffff] tracking-tight leading-[1.12] mt-4 sm:mt-6">
-            Fueling Skills, Igniting <span className="text-[#ff6100]">Careers</span>
+            {hero.headlinePrefix}{' '}
+            {hero.headlineHighlight && (
+              <span className="text-[#ff6100]">{hero.headlineHighlight}</span>
+            )}
           </h1>
 
           <p className="font-body text-sm sm:text-base lg:text-lg text-[#e5e5e5] max-w-2xl mx-auto mt-4 leading-relaxed">
-            Master digital product selling, e-commerce, marketplaces, content creation, AI,
-            freelancing, and online coaching across 9 mentor-led practical days.
+            {hero.subheadline}
           </p>
 
           <div className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3.5 sm:gap-4">
             <button
               type="button"
-              onClick={() => onScrollToSection('courses')}
+              onClick={() => handleHeroCtaAction(hero.primaryCtaLink, 'courses')}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 font-body font-semibold text-sm sm:text-base bg-[#ff6100] hover:bg-[#e55700] text-[#ffffff] px-7 py-3.5 rounded-lg transition-colors cursor-pointer"
             >
-              <span>Start Learning →</span>
+              <span>{hero.primaryCtaText}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => onScrollToSection('bundle')}
+              onClick={() => handleHeroCtaAction(hero.secondaryCtaLink, 'bundle')}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 font-body font-semibold text-sm sm:text-base bg-[#000000] hover:bg-[#111111] text-[#ffffff] border border-[#ffffff] hover:border-[#ff6100] hover:text-[#ff6100] px-7 py-3.5 rounded-lg transition-colors cursor-pointer"
             >
-              <span>Explore 9-Day Program</span>
+              <span>{hero.secondaryCtaText}</span>
             </button>
           </div>
         </div>
@@ -1526,16 +1516,16 @@ export default function Home({
           <div className="lg:col-span-5 flex items-end justify-center relative">
             <div className="relative w-full max-w-sm sm:max-w-md flex items-end justify-center">
               <img
-                src="/images/mentor-portrait.png"
-                alt="Manish Rawat — Lead Mentor at Zinmatt Courses"
+                src={leadMentor.photoUrl || '/images/mentor-portrait.png'}
+                alt={`${leadMentor.mentorName} — ${leadMentor.roleBadge}`}
                 className="w-full max-w-sm sm:max-w-md object-contain object-bottom block select-none"
               />
               <div className="absolute bottom-5 left-2 sm:left-4 bg-[#111111]/95 text-[#ffffff] border border-[#2e2e2e] border-l-4 border-l-[#ff6100] px-3.5 py-2 rounded-r-lg shadow-md">
                 <p className="font-heading font-bold text-xs sm:text-sm text-[#ffffff] leading-tight">
-                  Manish Rawat
+                  {leadMentor.mentorName}
                 </p>
                 <p className="font-body text-[11px] font-medium text-[#e5e5e5] mt-0.5">
-                  Lead Mentor • Zinmatt Courses
+                  {leadMentor.roleBadge}
                 </p>
               </div>
             </div>
@@ -1545,59 +1535,41 @@ export default function Home({
           <div className="lg:col-span-7 flex flex-col justify-center space-y-5 lg:pb-16">
             <div className="inline-flex items-center gap-2 self-start bg-[#141414] border border-[#ff6100]/40 text-[#ff6100] font-body text-xs font-bold uppercase tracking-wider px-3.5 py-1.5 rounded-full">
               <span className="w-2 h-2 rounded-full bg-[#ff6100]" />
-              <span>Zinmatt Courses &bull; Practical Business &amp; Career Training</span>
+              <span>{leadMentor.badgeText}</span>
             </div>
 
             <h2 className="font-heading font-bold text-3xl sm:text-4xl lg:text-[42px] leading-tight text-[#ffffff] tracking-tight">
-              Practical Courses &amp; 9-Day Roadmap Built for{' '}
-              <span className="text-[#ff6100]">Real Income</span>
+              {leadMentor.heading}{' '}
+              {leadMentor.headingHighlight && (
+                <span className="text-[#ff6100]">{leadMentor.headingHighlight}</span>
+              )}
             </h2>
 
             <div className="space-y-3 font-body text-sm sm:text-base text-[#e5e5e5] leading-relaxed max-w-2xl">
-              <p>
-                Stop spending months on theory-heavy lectures. Across Zinmatt&apos;s structured
-                9-Day Business &amp; Career Program, industry practitioners walk you step-by-step
-                through digital product selling, e-commerce, Amazon &amp; Flipkart marketplaces,
-                creator monetization, practical AI workflows, client freelancing, and online coaching.
-              </p>
-              <p className="text-[#d4d4d4]">
-                Built for students, graduates, creators, and aspiring founders across India—learn at
-                your pace by joining individual mentor sessions day-by-day at{' '}
-                <strong className="text-[#ffffff]">₹199</strong>, or unlock all 9 days together inside
-                the complete program bundle for just{' '}
-                <strong className="text-[#ff6100]">₹999</strong>.
-              </p>
+              <p>{leadMentor.description}</p>
+              {leadMentor.secondaryDescription && (
+                <p className="text-[#d4d4d4]">{leadMentor.secondaryDescription}</p>
+              )}
             </div>
 
             {/* Key Highlights Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 font-body">
-              <div className="bg-[#111111] border border-[#2e2e2e] rounded-xl px-4 py-3">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#ff6100]">
-                  9 Practical Days
-                </p>
-                <p className="text-sm font-semibold text-[#ffffff] mt-1">
-                  ₹199 Per Day Access
-                </p>
+            {leadMentor.highlights.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 font-body">
+                {leadMentor.highlights.map((highlight, idx) => (
+                  <div
+                    key={`mentor-highlight-${idx}`}
+                    className="bg-[#111111] border border-[#2e2e2e] rounded-xl px-4 py-3"
+                  >
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#ff6100]">
+                      {highlight.label}
+                    </p>
+                    <p className="text-sm font-semibold text-[#ffffff] mt-1">
+                      {highlight.value}
+                    </p>
+                  </div>
+                ))}
               </div>
-
-              <div className="bg-[#111111] border border-[#2e2e2e] rounded-xl px-4 py-3">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#ff6100]">
-                  Best Value Pass
-                </p>
-                <p className="text-sm font-semibold text-[#ffffff] mt-1">
-                  Complete 9-Day Bundle @ ₹999
-                </p>
-              </div>
-
-              <div className="bg-[#111111] border border-[#2e2e2e] rounded-xl px-4 py-3">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#ff6100]">
-                  Execution First
-                </p>
-                <p className="text-sm font-semibold text-[#ffffff] mt-1">
-                  Hands-On Mentors &amp; Modules
-                </p>
-              </div>
-            </div>
+            )}
 
             {/* Action Buttons */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -1606,7 +1578,7 @@ export default function Home({
                 onClick={() => onScrollToSection('courses')}
                 className="bg-[#ff6100] hover:bg-[#ffffff] hover:text-[#000000] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-colors cursor-pointer"
               >
-                Explore 9-Day Program
+                {leadMentor.primaryCtaText}
               </button>
 
               <button
@@ -1615,8 +1587,8 @@ export default function Home({
                 className="bg-[#111111] border border-[#ffffff]/30 hover:border-[#ff6100] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-colors cursor-pointer"
               >
                 {isProgramInCart
-                  ? `Buy Full Bundle • ₹${fullProgramDetails.price} (In Cart →)`
-                  : `Buy Full Bundle • ₹${fullProgramDetails.price}`}
+                  ? `${leadMentor.bundleCtaText} (In Cart →)`
+                  : leadMentor.bundleCtaText}
               </button>
             </div>
           </div>
@@ -1628,16 +1600,15 @@ export default function Home({
         <div className="w-full max-w-none px-3 sm:px-6 lg:px-10">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <h2 className="font-heading font-bold text-3xl sm:text-4xl text-black tracking-tight">
-              Why Study Digital Marketing?
+              {whyStudy.heading}
             </h2>
             <p className="font-body text-sm sm:text-base text-[#525252] mt-3 leading-relaxed">
-              Build future-proof, high-leverage skills trusted by startups, agencies, and online
-              businesses.
+              {whyStudy.subtitle}
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {whyStudyCards.map((card) => {
+            {whyStudy.cards.map((card) => {
               const IconComponent = whyStudyIconMap[card.iconName] || Sparkles;
               return (
                 <div
@@ -1694,11 +1665,14 @@ export default function Home({
       <section id="faqs" className="bg-[#ffffff] border-t border-[#e5e5e5]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
           <h2 className="font-heading font-bold text-3xl sm:text-4xl text-[#000000] text-center mb-8 sm:mb-10 tracking-tight">
-            Frequently Asked Questions <span className="text-[#ff6100]">(FAQs)</span>
+            {faqs.heading}{' '}
+            {faqs.headingHighlight && (
+              <span className="text-[#ff6100]">{faqs.headingHighlight}</span>
+            )}
           </h2>
 
           <div className="space-y-3.5">
-            {programFaqs.map((faq, idx) => {
+            {faqs.items.map((faq, idx) => {
               const isOpen = openFaqIndex === idx;
               return (
                 <div
@@ -1764,22 +1738,33 @@ export default function Home({
               </span>
               <span className="hidden sm:inline-block w-6 h-[2px] bg-[#ff6100]" />
               <h2 className="font-heading font-bold text-sm sm:text-base tracking-wider uppercase text-[#000000]">
-                GOOGLE REVIEWS
+                {googleReviews.sectionTitle}
               </h2>
               <span className="hidden sm:inline-block w-6 h-[2px] bg-[#ff6100]" />
             </div>
 
             <div className="flex items-center gap-2 font-body">
-              <span className="font-bold text-base sm:text-lg text-[#000000]">4.7</span>
-              <div className="flex items-center gap-0.5" aria-label="4.7 out of 5 stars">
+              <span className="font-bold text-base sm:text-lg text-[#000000]">
+                {googleReviews.rating}
+              </span>
+              <div
+                className="flex items-center gap-0.5"
+                aria-label={`${googleReviews.rating} out of 5 stars`}
+              >
                 {[0, 1, 2, 3, 4].map((starIdx) => (
                   <Star
                     key={`summary-star-${starIdx}`}
-                    className="w-4 h-4 text-[#ff6100] fill-[#ff6100]"
+                    className={`w-4 h-4 ${
+                      starIdx < Math.round(googleReviews.rating)
+                        ? 'text-[#ff6100] fill-[#ff6100]'
+                        : 'text-[#e5e5e5]'
+                    }`}
                   />
                 ))}
               </div>
-              <span className="text-xs sm:text-sm text-[#525252]">(2400+ Reviews)</span>
+              <span className="text-xs sm:text-sm text-[#525252]">
+                ({googleReviews.totalReviewsLabel})
+              </span>
             </div>
           </div>
 
@@ -1804,47 +1789,57 @@ export default function Home({
               ref={reviewsTrackRef}
               className="flex gap-4 sm:gap-5 overflow-x-auto py-1.5 px-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
             >
-              {[0, 1].map((loopIdx) =>
-                googleReviews.map((review) => (
-                  <article
-                    key={`${review.id}-loop-${loopIdx}`}
-                    aria-hidden={loopIdx === 1}
-                    className="shrink-0 w-[295px] sm:w-[325px] lg:w-[345px] min-h-[175px] bg-[#ffffff] border border-[#e5e5e5] rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-xs"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <ReviewAvatar review={review} />
-                          <div className="min-w-0">
-                            <p className="font-body text-sm font-bold text-[#000000] truncate">
-                              {review.name}
-                            </p>
-                            <p className="font-body text-[11px] text-[#525252] truncate">
-                              {review.meta}
-                            </p>
+              {(googleReviews.reviews.length > 0 ? [0, 1] : []).map((loopIdx) =>
+                googleReviews.reviews.map((review) => {
+                  const starCount = Math.min(5, Math.max(1, Math.round(review.rating || 5)));
+                  return (
+                    <article
+                      key={`${review.id}-loop-${loopIdx}`}
+                      aria-hidden={loopIdx === 1}
+                      className="shrink-0 w-[295px] sm:w-[325px] lg:w-[345px] min-h-[175px] bg-[#ffffff] border border-[#e5e5e5] rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-xs"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ReviewAvatar review={review} />
+                            <div className="min-w-0">
+                              <p className="font-body text-sm font-bold text-[#000000] truncate">
+                                {review.name}
+                              </p>
+                              <p className="font-body text-[11px] text-[#525252] truncate">
+                                {review.meta}
+                              </p>
+                            </div>
                           </div>
+                          <MoreVertical className="w-4 h-4 text-[#525252] shrink-0 mt-0.5" />
                         </div>
-                        <MoreVertical className="w-4 h-4 text-[#525252] shrink-0 mt-0.5" />
-                      </div>
 
-                      <div className="mt-2.5 flex items-center gap-2 font-body">
-                        <div className="flex items-center gap-0.5" aria-label="5 out of 5 stars">
-                          {[0, 1, 2, 3, 4].map((starIdx) => (
-                            <Star
-                              key={`${review.id}-loop-${loopIdx}-star-${starIdx}`}
-                              className="w-3.5 h-3.5 text-[#ff6100] fill-[#ff6100]"
-                            />
-                          ))}
+                        <div className="mt-2.5 flex items-center gap-2 font-body">
+                          <div
+                            className="flex items-center gap-0.5"
+                            aria-label={`${starCount} out of 5 stars`}
+                          >
+                            {[0, 1, 2, 3, 4].map((starIdx) => (
+                              <Star
+                                key={`${review.id}-loop-${loopIdx}-star-${starIdx}`}
+                                className={`w-3.5 h-3.5 ${
+                                  starIdx < starCount
+                                    ? 'text-[#ff6100] fill-[#ff6100]'
+                                    : 'text-[#e5e5e5]'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <span className="text-[11px] text-[#525252]">{review.time}</span>
                         </div>
-                        <span className="text-[11px] text-[#525252]">{review.time}</span>
-                      </div>
 
-                      <p className="mt-2.5 font-body text-[13px] sm:text-sm text-[#111111] leading-relaxed">
-                        {review.text}
-                      </p>
-                    </div>
-                  </article>
-                ))
+                        <p className="mt-2.5 font-body text-[13px] sm:text-sm text-[#111111] leading-relaxed">
+                          {review.text}
+                        </p>
+                      </div>
+                    </article>
+                  );
+                })
               )}
             </div>
 

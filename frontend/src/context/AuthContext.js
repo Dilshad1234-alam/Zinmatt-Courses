@@ -28,6 +28,7 @@ export const AUTH_API_BASE = `${API_ORIGIN}/api/auth`;
 export const PAYMENTS_API_BASE = `${API_ORIGIN}/api/payments`;
 export const ADMIN_API_BASE = `${API_ORIGIN}/api/admin`;
 export const COURSES_API_BASE = `${API_ORIGIN}/api/courses`;
+export const HOMEPAGE_API_BASE = `${API_ORIGIN}/api/homepage`;
 export const AUTH_TOKEN_KEY = 'zinmatt_auth_token';
 export const AUTH_USER_KEY = 'zinmatt_auth_user';
 export const PURCHASED_DAYS_KEY = 'zinmatt_purchased_days';
