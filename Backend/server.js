@@ -74,7 +74,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/homepage', homepageRoutes);
 
-if (process.env.NODE_ENV === 'production') {
+if (process.env.NODE_ENV === 'production' && !process.env.VERCEL) {
   const frontendDistPath = path.resolve(__dirname, '..', 'frontend', 'dist');
   app.use(express.static(frontendDistPath));
   app.get(/^\/(?!api(?:\/|$)).*/, (req, res, next) => {
@@ -105,7 +105,7 @@ const startServer = async () => {
   }
 };
 
-if (require.main === module) {
+if (!process.env.VERCEL && require.main === module) {
   startServer();
 }
 
