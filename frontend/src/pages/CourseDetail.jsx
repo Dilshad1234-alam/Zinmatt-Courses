@@ -311,7 +311,7 @@ export default function CourseDetail({
                     className="bg-[#000000] hover:bg-[#ff6100] text-[#ffffff] font-body text-sm sm:text-base font-bold px-7 py-3.5 rounded-xl transition-colors cursor-pointer inline-flex items-center gap-2"
                   >
                     <PlayCircle className="w-4 h-4" />
-                    <span>Preview</span>
+                    <span>Watch</span>
                   </button>
                 ) : (
                   <button
@@ -498,7 +498,7 @@ export default function CourseDetail({
                   onClick={() => onOpenPreview?.(dayPayload)}
                   className="mt-4 w-full font-body text-xs font-bold bg-[#ff6100] hover:bg-[#ffffff] hover:text-[#000000] text-[#ffffff] py-2.5 rounded-lg transition-colors cursor-pointer"
                 >
-                  Open {day.dayLabel} Preview
+                  Watch {day.dayLabel}
                 </button>
               ) : (
                 <button

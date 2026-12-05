@@ -179,7 +179,9 @@ export function ProgramShowcaseSection({
   activeIndex,
   setActiveIndex,
   isProgramInCart,
+  hasFullBundle = false,
   onSelectProgram,
+  onOpenPreview,
   onViewDayDetails,
   showHeader = true,
 }) {
@@ -296,15 +298,30 @@ export function ProgramShowcaseSection({
             {/* Buy Full Bundle Button + View Day Details + Bundle Price */}
             <div className="mt-4 pt-4 border-t border-[#e5e5e5] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={onSelectProgram}
-                  className="bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-all duration-200 cursor-pointer"
-                >
-                  {isProgramInCart
-                    ? `Buy Full Bundle • ₹${fullProgramDetails.price} (In Cart →)`
-                    : `Buy Full Bundle • ₹${fullProgramDetails.price}`}
-                </button>
+                {hasFullBundle ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onOpenPreview?.(selectedDay || activeCourses[0] || { id: 'day-1' });
+                    }}
+                    className="inline-flex items-center gap-2 bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-colors cursor-pointer"
+                  >
+                    <PlayCircle className="w-4 h-4 shrink-0" />
+                    <span>Watching Recorded</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSelectProgram}
+                    className="bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-all duration-200 cursor-pointer"
+                  >
+                    {isProgramInCart
+                      ? `Buy Full Bundle • ₹${fullProgramDetails.price} (In Cart →)`
+                      : `Buy Full Bundle • ₹${fullProgramDetails.price}`}
+                  </button>
+                )}
 
                 <a
                   href={`/courses/${selectedDay.id}`}
@@ -1421,6 +1438,7 @@ export default function Home({
   searchQuery,
   onClearSearch,
   isProgramInCart,
+  hasFullBundle = false,
   purchasedDayIds = [],
   onOpenModal,
   onSelectProgram,
@@ -1597,7 +1615,13 @@ export default function Home({
         activeIndex={activeIndex}
         setActiveIndex={setActiveIndex}
         isProgramInCart={isProgramInCart}
+        hasFullBundle={
+          Boolean(hasFullBundle) ||
+          (activeCourses.length > 0 &&
+            activeCourses.every((item) => purchasedDayIds.includes(item.id)))
+        }
         onSelectProgram={onSelectProgram}
+        onOpenPreview={onOpenPreview}
         onViewDayDetails={onViewDayDetails}
       />
 
@@ -1726,7 +1750,7 @@ export default function Home({
                             className="font-body text-xs font-semibold bg-[#000000] hover:bg-[#ff6100] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1.5"
                           >
                             <PlayCircle className="w-3.5 h-3.5" />
-                            <span>Preview</span>
+                            <span>Watch</span>
                           </button>
                         ) : (
                           <button
@@ -1864,15 +1888,32 @@ export default function Home({
                 {leadMentor.primaryCtaText}
               </button>
 
-              <button
-                type="button"
-                onClick={onSelectProgram}
-                className="bg-[#111111] border border-[#ffffff]/30 hover:border-[#ff6100] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-colors cursor-pointer"
-              >
-                {isProgramInCart
-                  ? `${leadMentor.bundleCtaText} (In Cart →)`
-                  : leadMentor.bundleCtaText}
-              </button>
+              {Boolean(hasFullBundle) ||
+              (activeCourses.length > 0 &&
+                activeCourses.every((item) => purchasedDayIds.includes(item.id))) ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpenPreview?.(activeCourses[0] || { id: 'day-1' });
+                  }}
+                  className="inline-flex items-center gap-2 bg-[#111111] border border-[#ff6100] hover:bg-[#ff6100] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-colors cursor-pointer"
+                >
+                  <PlayCircle className="w-4 h-4 shrink-0" />
+                  <span>Watching Recorded</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onSelectProgram}
+                  className="bg-[#111111] border border-[#ffffff]/30 hover:border-[#ff6100] text-[#ffffff] font-body font-semibold px-6 py-3 rounded-xl transition-colors cursor-pointer"
+                >
+                  {isProgramInCart
+                    ? `${leadMentor.bundleCtaText} (In Cart →)`
+                    : leadMentor.bundleCtaText}
+                </button>
+              )}
             </div>
           </div>
         </div>

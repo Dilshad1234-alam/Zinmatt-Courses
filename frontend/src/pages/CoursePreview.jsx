@@ -3,6 +3,10 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ListVideo,
   Lock,
   Maximize2,
   Minimize2,
@@ -20,6 +24,7 @@ import {
   PAYMENTS_API_BASE,
   useAuth,
 } from '../context/AuthContext';
+import { programDays } from '../data/coursesData';
 import { parseCourseVideoUrl } from '../utils/videoPlayer';
 
 const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
@@ -69,6 +74,8 @@ const loadYouTubeIframeApi = () => {
 
 export default function CoursePreview({
   day,
+  courses = programDays,
+  purchasedDayIds = [],
   onNavigate,
   isOwned = false,
   onOpenLogin,
@@ -77,6 +84,26 @@ export default function CoursePreview({
   const { isAuthenticated, token } = useAuth();
   const [serverAccessDenied, setServerAccessDenied] = useState(false);
   const [liveCourseOverride, setLiveCourseOverride] = useState(null);
+  const [liveSessionsList, setLiveSessionsList] = useState(null);
+  const [mobilePlaylistOpen, setMobilePlaylistOpen] = useState(false);
+
+  const sessionList = useMemo(() => {
+    const base =
+      Array.isArray(liveSessionsList) && liveSessionsList.length > 0
+        ? liveSessionsList
+        : Array.isArray(courses) && courses.length > 0
+          ? courses
+          : programDays;
+    return [...base].sort((a, b) => (a.dayNumber || 0) - (b.dayNumber || 0));
+  }, [liveSessionsList, courses]);
+
+  const currentSessionIndex = sessionList.findIndex((item) => item.id === day.id);
+  const prevSession =
+    currentSessionIndex > 0 ? sessionList[currentSessionIndex - 1] : null;
+  const nextSession =
+    currentSessionIndex >= 0 && currentSessionIndex < sessionList.length - 1
+      ? sessionList[currentSessionIndex + 1]
+      : null;
 
   const overrideForDay =
     liveCourseOverride?.slug === day.id ? liveCourseOverride : null;
@@ -131,31 +158,95 @@ export default function CoursePreview({
   const volumeTrackRef = useRef(null);
   const settingsRef = useRef(null);
   const lastVolumeRef = useRef(75);
+  const prevDayIdRef = useRef(day.id);
 
   const lessonDurationSec =
     mediaDurationSec > 0 ? Math.round(mediaDurationSec) : 380;
 
   useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    if (prevDayIdRef.current === day.id) return;
+    prevDayIdRef.current = day.id;
+    setIsPlaying(false);
+    setHasStarted(false);
+    setElapsedSec(0);
+    setMediaDurationSec(0);
+    setServerAccessDenied(false);
+    setShowSettings(false);
+    setMobilePlaylistOpen(false);
   }, [day.id]);
 
   useEffect(() => {
     let cancelled = false;
 
+    fetch(COURSES_API_BASE)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data?.courses) || data.courses.length === 0) return;
+        const normalized = data.courses.map((item) => ({
+          ...item,
+          imageUrl: item.imageUrl || item.coverImage || '',
+          coverImage: item.imageUrl || item.coverImage || '',
+        }));
+        setLiveSessionsList((prev) => {
+          const current = Array.isArray(prev) && prev.length > 0 ? prev : courses;
+          const isSame =
+            Array.isArray(current) &&
+            current.length === normalized.length &&
+            normalized.every((item, idx) => {
+              const cur = current[idx];
+              return (
+                cur &&
+                cur.id === item.id &&
+                cur.title === item.title &&
+                cur.mentor === item.mentor &&
+                (cur.imageUrl || cur.coverImage || '') === item.imageUrl &&
+                (cur.videoUrl || '') === (item.videoUrl || '')
+              );
+            });
+          return isSame ? prev : normalized;
+        });
+      })
+      .catch(() => {});
+
     fetch(`${COURSES_API_BASE}/${day.id}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data?.course) return;
-        setLiveCourseOverride((prev) => ({
-          ...(prev?.slug === day.id ? prev : { slug: day.id }),
-          slug: day.id,
-          title: data.course.title,
-          mentor: data.course.mentor,
-          description: data.course.description,
-          topics: data.course.topics,
-          imageUrl: data.course.imageUrl || data.course.coverImage || '',
-          videoUrl: data.course.videoUrl || '',
-        }));
+        const nextImg = data.course.imageUrl || data.course.coverImage || '';
+        const nextVid = data.course.videoUrl || '';
+        setLiveCourseOverride((prev) => {
+          const base = prev?.slug === day.id ? prev : day;
+          if (
+            prev?.slug === day.id &&
+            base.title === data.course.title &&
+            base.mentor === data.course.mentor &&
+            base.description === data.course.description &&
+            (base.imageUrl || base.coverImage || '') === nextImg &&
+            (base.videoUrl || '') === nextVid
+          ) {
+            return prev;
+          }
+          if (
+            prev?.slug !== day.id &&
+            day.title === data.course.title &&
+            day.mentor === data.course.mentor &&
+            day.description === data.course.description &&
+            (day.imageUrl || day.coverImage || '') === nextImg &&
+            (day.videoUrl || '') === nextVid
+          ) {
+            return prev;
+          }
+          return {
+            ...(prev?.slug === day.id ? prev : { slug: day.id }),
+            slug: day.id,
+            title: data.course.title,
+            mentor: data.course.mentor,
+            description: data.course.description,
+            topics: data.course.topics,
+            imageUrl: nextImg,
+            videoUrl: nextVid,
+          };
+        });
       })
       .catch(() => {});
 
@@ -177,13 +268,27 @@ export default function CoursePreview({
           return;
         }
         if (res.ok) {
-          setLiveCourseOverride((prev) => ({
-            ...(prev?.slug === day.id ? prev : { slug: day.id }),
-            slug: day.id,
-            title: data.title || prev?.title,
-            imageUrl: data.imageUrl || prev?.imageUrl,
-            videoUrl: data.videoUrl !== undefined ? data.videoUrl : prev?.videoUrl,
-          }));
+          setLiveCourseOverride((prev) => {
+            const base = prev?.slug === day.id ? prev : day;
+            const nextTitle = data.title || base.title;
+            const nextImage = data.imageUrl || base.imageUrl || base.coverImage || '';
+            const nextVideo =
+              data.videoUrl !== undefined ? data.videoUrl : base.videoUrl || '';
+            if (
+              base.title === nextTitle &&
+              (base.imageUrl || base.coverImage || '') === nextImage &&
+              (base.videoUrl || '') === nextVideo
+            ) {
+              return prev;
+            }
+            return {
+              ...(prev?.slug === day.id ? prev : { slug: day.id }),
+              slug: day.id,
+              title: nextTitle,
+              imageUrl: nextImage,
+              videoUrl: nextVideo,
+            };
+          });
         }
       })
       .catch(() => {});
@@ -191,7 +296,7 @@ export default function CoursePreview({
     return () => {
       cancelled = true;
     };
-  }, [day.id, isAuthenticated, token, isOwned]);
+  }, [day, isAuthenticated, token, isOwned, courses]);
 
   // Mount and control YouTube IFrame API player cleanly with controls hidden (controls: 0)
   useEffect(() => {
@@ -588,10 +693,10 @@ export default function CoursePreview({
   }
 
   return (
-    <main className="flex-1 bg-[#ffffff] flex flex-col">
-      {/* Clean Top Preview Bar (No Left Sidebar) */}
-      <div className="w-full bg-[#ffffff] border-b border-[#e5e5e5] px-4 sm:px-6 lg:px-10 py-3">
-        <div className="max-w-[1380px] mx-auto flex flex-wrap items-center justify-between gap-3">
+    <main className="flex-1 bg-[#ffffff] flex flex-col min-h-[calc(100vh-4.5rem)]">
+      {/* Clean Top Preview Bar */}
+      <div className="w-full bg-[#ffffff] border-b border-[#e5e5e5] px-4 sm:px-6 lg:px-8 py-3">
+        <div className="max-w-[1520px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -607,17 +712,122 @@ export default function CoursePreview({
             </h1>
           </div>
 
-          <span className="font-body text-xs font-bold uppercase tracking-wider bg-[#ff6100] text-[#ffffff] px-3 py-1 rounded-full shrink-0">
-            {effectiveDay.dayLabel} &bull; {effectiveDay.mentor}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobilePlaylistOpen((prev) => !prev)}
+              aria-expanded={mobilePlaylistOpen}
+              className="lg:hidden inline-flex items-center gap-1.5 font-body text-xs font-semibold border border-[#e5e5e5] bg-[#f8f8f8] hover:border-[#ff6100] text-[#000000] px-3 py-1.5 rounded-lg cursor-pointer"
+            >
+              <ListVideo className="w-3.5 h-3.5 text-[#ff6100]" />
+              <span>Sessions ({sessionList.length})</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  mobilePlaylistOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            <span className="font-body text-xs font-bold uppercase tracking-wider bg-[#ff6100] text-[#ffffff] px-3 py-1 rounded-full shrink-0">
+              {effectiveDay.dayLabel} &bull; {effectiveDay.mentor}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Full-Width Custom Zinmatt Video Stage */}
-      <section className="flex-1 bg-[#ffffff] px-4 sm:px-6 lg:px-10 py-5 sm:py-7">
-        <div className="max-w-[1380px] mx-auto">
-          <div
-            ref={playerContainerRef}
+      {/* Main Split Workspace: Left Day 1-9 Sessions Sidebar + Right Video Stage */}
+      <section className="flex-1 bg-[#ffffff] px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+        <div className="max-w-[1520px] mx-auto flex flex-col lg:flex-row gap-6 items-start">
+          {/* Left Day 1-9 Sessions Playlist Sidebar */}
+          <aside
+            className={`${
+              mobilePlaylistOpen ? 'block' : 'hidden'
+            } lg:block w-full lg:w-80 xl:w-[340px] shrink-0 bg-[#f8f8f8] border border-[#e5e5e5] rounded-2xl overflow-hidden lg:sticky lg:top-20`}
+          >
+            <div className="px-4 py-3.5 bg-[#000000] text-[#ffffff] border-b border-[#2e2e2e] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ListVideo className="w-4 h-4 text-[#ff6100] shrink-0" />
+                <h2 className="font-heading font-bold text-sm truncate">
+                  9-Day Sessions
+                </h2>
+              </div>
+              <span className="font-body text-[11px] font-bold bg-[#ff6100] text-[#ffffff] px-2 py-0.5 rounded-full shrink-0">
+                {sessionList.length} Days
+              </span>
+            </div>
+
+            <nav
+              aria-label="Course Sessions"
+              className="divide-y divide-[#e5e5e5] max-h-[420px] lg:max-h-[calc(100vh-11rem)] overflow-y-auto"
+            >
+              {sessionList.map((sessionItem) => {
+                const isActive = sessionItem.id === day.id;
+                const isSessionUnlocked =
+                  isActive ||
+                  purchasedDayIds.length === 0 ||
+                  purchasedDayIds.includes(sessionItem.id);
+                const label = sessionItem.dayLabel || `Day ${sessionItem.dayNumber || ''}`;
+
+                return (
+                  <button
+                    key={sessionItem.id}
+                    type="button"
+                    onClick={() => {
+                      setMobilePlaylistOpen(false);
+                      onNavigate?.(`/preview/${sessionItem.id}`);
+                    }}
+                    className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#ffffff] border-l-4 border-[#ff6100]'
+                        : 'bg-[#f8f8f8] hover:bg-[#ffffff] border-l-4 border-transparent'
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 inline-flex items-center justify-center font-heading font-bold text-[11px] px-2 py-0.5 rounded shrink-0 ${
+                        isActive
+                          ? 'bg-[#ff6100] text-[#ffffff]'
+                          : 'bg-[#000000] text-[#ffffff]'
+                      }`}
+                    >
+                      {label}
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`font-body text-xs sm:text-[13px] leading-snug line-clamp-2 ${
+                          isActive
+                            ? 'font-bold text-[#000000]'
+                            : 'font-semibold text-[#000000]'
+                        }`}
+                      >
+                        {sessionItem.shortTitle || sessionItem.title}
+                      </p>
+                      <p className="font-body text-[11px] text-[#525252] mt-1 truncate">
+                        {sessionItem.mentor}
+                      </p>
+                    </div>
+
+                    <span className="mt-0.5 shrink-0">
+                      {isSessionUnlocked ? (
+                        <Play
+                          className={`w-3.5 h-3.5 ${
+                            isActive ? 'text-[#ff6100] fill-[#ff6100]' : 'text-[#525252]'
+                          }`}
+                        />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-[#525252]" />
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Right Video Stage + Next/Previous Controls + Session Details */}
+          <div className="flex-1 min-w-0 w-full">
+            <div
+              ref={playerContainerRef}
             className={`group/stage ${
               isExpandedStage && !isFullscreen
                 ? 'fixed inset-0 z-50 w-screen h-screen rounded-none'
@@ -637,8 +847,8 @@ export default function CoursePreview({
                 {/* Pre-Play / Paused Clean Zinmatt Cover Layer */}
                 {(!hasStarted || !isPlaying) && (
                   <div
-                    className={`absolute inset-0 z-10 flex items-center transition-opacity duration-200 ${
-                      !hasStarted ? 'bg-[#000000]' : 'bg-[#000000]/55 backdrop-blur-[1px]'
+                    className={`absolute inset-0 z-10 flex items-center ${
+                      !hasStarted ? 'bg-[#000000]' : 'bg-[#000000]/55'
                     }`}
                   >
                     {!hasStarted && (effectiveDay.imageUrl || effectiveDay.coverImage) && (
@@ -999,8 +1209,50 @@ export default function CoursePreview({
             </div>
           </div>
 
-          {/* Session Details & Topics Covered Below Player */}
-          <div className="pt-5 space-y-4">
+          {/* Previous / Next Navigation Bar Directly Below Video Card */}
+          <div className="pt-4 flex flex-wrap items-center justify-between gap-3 font-body">
+            <div>
+              {prevSession && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.(`/preview/${prevSession.id}`)}
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold border border-[#e5e5e5] bg-[#ffffff] hover:border-[#000000] text-[#000000] px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4 shrink-0" />
+                  <span>
+                    Previous: {prevSession.dayLabel || `Day ${prevSession.dayNumber}`}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="ml-auto flex items-center gap-2.5">
+              {nextSession ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.(`/preview/${nextSession.id}`)}
+                  className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-5 py-2.5 rounded-xl transition-colors cursor-pointer shadow-sm"
+                >
+                  <span>
+                    Next: {nextSession.dayLabel || `Day ${nextSession.dayNumber}`}
+                  </span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.('/courses')}
+                  className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold bg-[#000000] hover:bg-[#ff6100] text-[#ffffff] px-5 py-2.5 rounded-xl transition-colors cursor-pointer shadow-sm"
+                >
+                  <span>Back to Courses</span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Session Details & Topics Covered Below Navigation */}
+          <div className="pt-4 space-y-4">
             <div>
               <h2 className="font-heading font-bold text-xl sm:text-2xl text-[#000000]">
                 {effectiveDay.title}
@@ -1031,6 +1283,7 @@ export default function CoursePreview({
                 </div>
               </div>
             )}
+          </div>
           </div>
         </div>
       </section>

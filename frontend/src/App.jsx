@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Navigate,
   Route,
@@ -55,8 +55,10 @@ function CoursePreviewRoute({
 
   return (
     <CoursePreview
-      key={`${day.id}-${isOwned ? 'owned' : 'locked'}`}
+      key={isOwned ? 'owned' : 'locked'}
       day={day}
+      courses={courses}
+      purchasedDayIds={purchasedDayIds}
       onNavigate={onNavigate}
       isOwned={isOwned}
       onOpenLogin={onOpenLogin}
@@ -207,6 +209,10 @@ export default function App() {
     }
   };
 
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [location.pathname]);
+
   const handleNavigate = (target) => {
     if (
       target === '/' ||
@@ -217,8 +223,8 @@ export default function App() {
       target.startsWith('/courses/') ||
       target.startsWith('/preview/')
     ) {
+      setModalState(null);
       navigate(target);
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       return;
     }
     handleScrollToSection(target);
@@ -381,6 +387,7 @@ export default function App() {
               searchQuery={searchQuery}
               onClearSearch={() => setSearchQuery('')}
               isProgramInCart={isProgramInCart}
+              hasFullBundle={hasFullBundleAccess}
               purchasedDayIds={effectivePurchasedDayIds}
               onOpenModal={setModalState}
               onSelectProgram={handleSelectProgram}
@@ -400,6 +407,7 @@ export default function App() {
               searchQuery={searchQuery}
               onClearSearch={() => setSearchQuery('')}
               isProgramInCart={isProgramInCart}
+              hasFullBundle={hasFullBundleAccess}
               purchasedDayIds={effectivePurchasedDayIds}
               onSelectProgram={handleSelectProgram}
               onSelectDayForCart={handleSelectDayForCart}

@@ -48,6 +48,7 @@ export default function Courses({
   searchQuery,
   onClearSearch,
   isProgramInCart,
+  hasFullBundle = false,
   purchasedDayIds = [],
   onSelectProgram,
   onSelectDayForCart,
@@ -80,7 +81,13 @@ export default function Courses({
         activeIndex={activeIndex}
         setActiveIndex={setActiveIndex}
         isProgramInCart={isProgramInCart}
+        hasFullBundle={
+          Boolean(hasFullBundle) ||
+          (activeCourses.length > 0 &&
+            activeCourses.every((item) => purchasedDayIds.includes(item.id)))
+        }
         onSelectProgram={onSelectProgram}
+        onOpenPreview={onOpenPreview}
         onViewDayDetails={onViewDayDetails}
         showHeader={false}
       />
@@ -201,7 +208,7 @@ export default function Courses({
                         className="font-body text-xs sm:text-sm font-bold bg-[#000000] hover:bg-[#ff6100] text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
                       >
                         <PlayCircle className="w-3.5 h-3.5" />
-                        <span>Preview</span>
+                        <span>Watch</span>
                       </button>
                     ) : (
                       <button

@@ -8,7 +8,9 @@ export default function Footer({
   onOpenLegal,
   onNavigate,
 }) {
-  const featuredDays = (courses.length > 0 ? courses : programDays).slice(0, 5);
+  const curriculumDays = [...(courses.length > 0 ? courses : programDays)].sort(
+    (a, b) => (a.dayNumber || 0) - (b.dayNumber || 0)
+  );
 
   const handleNavClick = (e, target) => {
     e.preventDefault();
@@ -46,8 +48,8 @@ export default function Footer({
             <h4 className="font-heading font-bold text-sm uppercase tracking-wider text-black mb-4">
               9-Day Curriculum
             </h4>
-            <ul className="space-y-2.5">
-              {featuredDays.map((day) => (
+            <ul className="space-y-2">
+              {curriculumDays.map((day) => (
                 <li key={day.id}>
                   <button
                     type="button"
