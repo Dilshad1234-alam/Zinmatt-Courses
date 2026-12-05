@@ -467,6 +467,8 @@ const loadRazorpayScript = () =>
 export function InlineModal({
   modalState,
   courses = programDays,
+  hasFullBundle = false,
+  purchasedDayIds = [],
   onClose,
   cartItems,
   onRemoveFromCart,
@@ -490,6 +492,8 @@ export function InlineModal({
   const [isPaying, setIsPaying] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [purchasedDayIdForPreview, setPurchasedDayIdForPreview] = useState(null);
+  const couponLockRef = useRef(false);
+  const checkoutLockRef = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -502,16 +506,34 @@ export function InlineModal({
   const isBundleInCart = cartItems.some(
     (item) => item.id === fullProgramDetails.id || item.isBundle === true
   );
+  const activeCourseCatalog = courses.length > 0 ? courses : programDays;
+  const userOwnsFullBundle = Boolean(hasFullBundle || user?.hasFullBundle);
+  const ownedDayIdSet = new Set(purchasedDayIds);
+  const isCartAlreadyOwned =
+    cartItems.length > 0 &&
+    (userOwnsFullBundle ||
+      (!isBundleInCart && cartItems.every((item) => ownedDayIdSet.has(item.id))));
+  const previewRedirectDay = isBundleInCart
+    ? activeCourseCatalog[0] || programDays[0]
+    : activeCourseCatalog.find((d) => d.id === cartItems[0]?.id) ||
+      activeCourseCatalog[0] ||
+      programDays[0];
+  const alreadyEnrolledMessage = userOwnsFullBundle
+    ? 'You already have full bundle access.'
+    : cartItems.length === 1
+      ? 'You are already enrolled in this course.'
+      : 'You are already enrolled in these courses.';
+
   const cartSubtotal = isBundleInCart
     ? fullProgramDetails.price
     : cartItems.reduce((sum, item) => sum + (item.price ?? 199), 0);
 
-  const isCouponScopeValid = appliedCoupon
-    ? appliedCoupon.applicableTo === 'ALL' ||
-      !appliedCoupon.applicableTo ||
-      (appliedCoupon.applicableTo === 'BUNDLE' && isBundleInCart) ||
-      (appliedCoupon.applicableTo === 'SINGLE_DAY' && !isBundleInCart)
-    : false;
+  const isCouponScopeValid =
+    isBundleInCart && Boolean(appliedCoupon)
+      ? appliedCoupon.applicableTo === 'ALL' ||
+        !appliedCoupon.applicableTo ||
+        appliedCoupon.applicableTo === 'BUNDLE'
+      : false;
 
   const discountAmount = (() => {
     if (!appliedCoupon || !isCouponScopeValid) return 0;
@@ -537,9 +559,22 @@ export function InlineModal({
   };
 
   const handleApplyCoupon = async () => {
+    if (couponLockRef.current || isApplyingCoupon || isPaying) return;
     setCouponError('');
     setPaymentError('');
+
+    if (!isBundleInCart) {
+      setAppliedCoupon(null);
+      setCouponError('Coupons are valid only on the Full Bundle.');
+      return;
+    }
+
     const normalizedCode = couponInput.trim().toUpperCase();
+
+    if (isCartAlreadyOwned) {
+      setCouponError(alreadyEnrolledMessage);
+      return;
+    }
 
     if (!normalizedCode) {
       setCouponError('Please enter a coupon code.');
@@ -553,6 +588,7 @@ export function InlineModal({
     }
 
     const { orderedDayIds, resolvedPurchaseType } = getCartOrderPayload();
+    couponLockRef.current = true;
     setIsApplyingCoupon(true);
     try {
       const res = await fetch(`${PAYMENTS_API_BASE}/validate-coupon`, {
@@ -573,6 +609,9 @@ export function InlineModal({
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.valid) {
         setAppliedCoupon(null);
+        if (res.status === 409 || data.alreadyEnrolled) {
+          refreshMe(token).catch(() => {});
+        }
         setCouponError(
           data.message || 'Invalid or expired coupon code. Please check and try again.'
         );
@@ -595,6 +634,7 @@ export function InlineModal({
       setAppliedCoupon(null);
       setCouponError(formatRequestError(err, 'Unable to validate coupon right now.'));
     } finally {
+      couponLockRef.current = false;
       setIsApplyingCoupon(false);
     }
   };
@@ -609,7 +649,6 @@ export function InlineModal({
   const handleFreeCouponCheckout = async ({ cleanName, cleanPhone, cleanEmail }) => {
     const { activeCourseList, orderedDayIds, resolvedPurchaseType } = getCartOrderPayload();
 
-    setIsPaying(true);
     try {
       const res = await fetch(`${PAYMENTS_API_BASE}/free-checkout`, {
         method: 'POST',
@@ -636,6 +675,9 @@ export function InlineModal({
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {
+        if (res.status === 409 || data.alreadyEnrolled) {
+          await refreshMe(token).catch(() => {});
+        }
         throw new Error(data.message || data.error || 'Failed to apply free course coupon.');
       }
 
@@ -665,13 +707,20 @@ export function InlineModal({
         formatRequestError(err, 'Unable to unlock free course access. Please try again.')
       );
     } finally {
+      checkoutLockRef.current = false;
       setIsPaying(false);
     }
   };
 
   const handleRazorpayCheckout = async (e) => {
     e.preventDefault();
+    if (checkoutLockRef.current || isPaying) return;
     setPaymentError('');
+
+    if (isCartAlreadyOwned) {
+      setPaymentError(alreadyEnrolledMessage);
+      return;
+    }
 
     if (!token || !user) {
       onClose();
@@ -696,16 +745,18 @@ export function InlineModal({
       return;
     }
 
-    if (appliedCoupon && isCouponScopeValid && cartTotal === 0) {
+    checkoutLockRef.current = true;
+    setIsPaying(true);
+
+    if (isBundleInCart && appliedCoupon && isCouponScopeValid && cartTotal === 0) {
       await handleFreeCouponCheckout({ cleanName, cleanPhone, cleanEmail });
       return;
     }
 
     const { orderedDayIds, resolvedPurchaseType } = getCartOrderPayload();
     const activeCouponCode =
-      appliedCoupon && isCouponScopeValid ? appliedCoupon.code : '';
+      isBundleInCart && appliedCoupon && isCouponScopeValid ? appliedCoupon.code : '';
 
-    setIsPaying(true);
     try {
       const scriptLoaded = await loadRazorpayScript();
       if (!scriptLoaded || !window.Razorpay) {
@@ -739,6 +790,9 @@ export function InlineModal({
 
       const orderPayload = await orderRes.json().catch(() => ({}));
       if (!orderRes.ok) {
+        if (orderRes.status === 409 || orderPayload.alreadyEnrolled) {
+          await refreshMe(token).catch(() => {});
+        }
         throw new Error(orderPayload.message || orderPayload.error || 'Failed to create payment order.');
       }
 
@@ -787,6 +841,7 @@ export function InlineModal({
         theme: { color: '#ff6100' },
         modal: {
           ondismiss: () => {
+            checkoutLockRef.current = false;
             setIsPaying(false);
           },
         },
@@ -820,6 +875,9 @@ export function InlineModal({
               verifyPayload.success === false ||
               verifyPayload.verified === false
             ) {
+              if (verifyRes.status === 409 || verifyPayload.alreadyEnrolled) {
+                await refreshMe(token).catch(() => {});
+              }
               throw new Error(
                 verifyPayload.message || verifyPayload.error || 'Payment verification failed.'
               );
@@ -837,6 +895,7 @@ export function InlineModal({
               formatRequestError(err, 'Payment verification failed. Please contact support.')
             );
           } finally {
+            checkoutLockRef.current = false;
             setIsPaying(false);
           }
         },
@@ -844,6 +903,7 @@ export function InlineModal({
 
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (failureRes) => {
+        checkoutLockRef.current = false;
         setIsPaying(false);
         setPaymentError(
           failureRes?.error?.description || 'Payment was declined. Please try again.'
@@ -851,6 +911,7 @@ export function InlineModal({
       });
       rzp.open();
     } catch (err) {
+      checkoutLockRef.current = false;
       setIsPaying(false);
       setPaymentError(
         formatRequestError(err, 'Unable to start Razorpay checkout. Ensure backend is running on port 5000.')
@@ -1033,6 +1094,39 @@ export function InlineModal({
                   </button>
                 </div>
               </div>
+            ) : isCartAlreadyOwned ? (
+              <div className="bg-[#f8f8f8] border border-[#ff6100] rounded-xl p-5 text-center space-y-3">
+                <CheckCircle2 className="w-8 h-8 text-[#ff6100] mx-auto" />
+                <h4 className="font-heading font-bold text-base text-[#000000]">
+                  {alreadyEnrolledMessage}
+                </h4>
+                <p className="font-body text-xs text-[#525252] leading-relaxed">
+                  You can start watching your unlocked lessons right away without enrolling again.
+                </p>
+                <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearCart?.();
+                      onClose();
+                      onOpenPreview?.(previewRedirectDay);
+                    }}
+                    className="w-full sm:w-auto font-body text-xs font-bold bg-[#ff6100] hover:bg-[#000000] text-[#ffffff] px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Watch Course Preview →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearCart?.();
+                      onClose();
+                    }}
+                    className="w-full sm:w-auto font-body text-xs font-semibold border border-[#000000] text-[#000000] hover:bg-[#000000] hover:text-[#ffffff] px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Back to Program
+                  </button>
+                </div>
+              </div>
             ) : cartItems.length === 0 ? (
               <div className="bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl p-5 text-center space-y-3">
                 <p className="font-body text-xs text-[#525252] leading-relaxed">
@@ -1078,7 +1172,14 @@ export function InlineModal({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onRemoveFromCart(item.id)}
+                          onClick={() => {
+                            if (item.id === fullProgramDetails.id || item.isBundle === true) {
+                              setAppliedCoupon(null);
+                              setCouponInput('');
+                              setCouponError('');
+                            }
+                            onRemoveFromCart(item.id);
+                          }}
                           aria-label={`Remove ${item.title}`}
                           className="p-1 text-[#525252] hover:text-[#ff6100] cursor-pointer"
                         >
@@ -1098,72 +1199,73 @@ export function InlineModal({
                     </span>
                   </div>
 
-                  {appliedCoupon && isCouponScopeValid ? (
-                    <div className="flex items-center justify-between gap-2 bg-[#f8f8f8] border border-[#ff6100] rounded-xl px-3 py-2.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-7 h-7 rounded-lg bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
-                          <Tag className="w-3.5 h-3.5" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-body text-xs font-bold text-[#000000] truncate">
-                            {appliedCoupon.code} Applied ({appliedCoupon.label})
-                          </p>
-                          <p className="font-body text-[11px] text-[#525252] truncate">
-                            Discount: -₹{discountAmount.toLocaleString('en-IN')}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRemoveCoupon}
-                        className="font-body text-xs font-semibold text-[#525252] hover:text-[#000000] border border-[#e5e5e5] bg-[#ffffff] px-2.5 py-1 rounded-lg cursor-pointer shrink-0"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <div className="relative flex-1">
-                          <Tag className="w-3.5 h-3.5 text-[#525252] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={couponInput}
-                            onChange={(e) => {
-                              setCouponInput(e.target.value.toUpperCase());
-                              if (couponError) setCouponError('');
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleApplyCoupon();
-                              }
-                            }}
-                            placeholder="Have a coupon code?"
-                            aria-label="Coupon code"
-                            className="w-full font-body text-xs sm:text-sm uppercase bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg pl-8 pr-3 py-2 text-[#000000] placeholder-[#525252] placeholder:normal-case focus:outline-none focus:border-[#ff6100]"
-                          />
+                  {isBundleInCart &&
+                    (appliedCoupon && isCouponScopeValid ? (
+                      <div className="flex items-center justify-between gap-2 bg-[#f8f8f8] border border-[#ff6100] rounded-xl px-3 py-2.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-7 h-7 rounded-lg bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
+                            <Tag className="w-3.5 h-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-body text-xs font-bold text-[#000000] truncate">
+                              {appliedCoupon.code} Applied ({appliedCoupon.label})
+                            </p>
+                            <p className="font-body text-[11px] text-[#525252] truncate">
+                              Discount: -₹{discountAmount.toLocaleString('en-IN')}
+                            </p>
+                          </div>
                         </div>
                         <button
                           type="button"
-                          disabled={isApplyingCoupon}
-                          onClick={handleApplyCoupon}
-                          className="font-body text-xs sm:text-sm font-semibold bg-[#000000] hover:bg-[#ff6100] disabled:opacity-60 text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
+                          onClick={handleRemoveCoupon}
+                          className="font-body text-xs font-semibold text-[#525252] hover:text-[#000000] border border-[#e5e5e5] bg-[#ffffff] px-2.5 py-1 rounded-lg cursor-pointer shrink-0"
                         >
-                          {isApplyingCoupon ? 'Applying...' : 'Apply'}
+                          Remove
                         </button>
                       </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <div className="relative flex-1">
+                            <Tag className="w-3.5 h-3.5 text-[#525252] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={couponInput}
+                              onChange={(e) => {
+                                setCouponInput(e.target.value.toUpperCase());
+                                if (couponError) setCouponError('');
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleApplyCoupon();
+                                }
+                              }}
+                              placeholder="Have a coupon code?"
+                              aria-label="Coupon code"
+                              className="w-full font-body text-xs sm:text-sm uppercase bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg pl-8 pr-3 py-2 text-[#000000] placeholder-[#525252] placeholder:normal-case focus:outline-none focus:border-[#ff6100]"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isApplyingCoupon || isPaying}
+                            onClick={handleApplyCoupon}
+                            className="font-body text-xs sm:text-sm font-semibold bg-[#000000] hover:bg-[#ff6100] disabled:opacity-60 text-[#ffffff] px-4 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
+                          >
+                            {isApplyingCoupon ? 'Applying...' : 'Apply'}
+                          </button>
+                        </div>
 
-                      {couponError && (
-                        <p
-                          role="alert"
-                          className="font-body text-xs font-medium text-[#ff6100]"
-                        >
-                          {couponError}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                        {couponError && (
+                          <p
+                            role="alert"
+                            className="font-body text-xs font-medium text-[#ff6100]"
+                          >
+                            {couponError}
+                          </p>
+                        )}
+                      </div>
+                    ))}
                 </div>
 
                 <form
@@ -1227,7 +1329,7 @@ export function InlineModal({
                     disabled={isPaying}
                     className="w-full font-body font-semibold text-sm bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] py-3 rounded-lg transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
                   >
-                    {appliedCoupon && cartTotal === 0 ? (
+                    {isBundleInCart && appliedCoupon && cartTotal === 0 ? (
                       <>
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
                         <span>

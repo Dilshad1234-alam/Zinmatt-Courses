@@ -246,6 +246,176 @@ const formatUserAccessPayload = (userDoc, purchasedCourses, hasFullBundle) => ({
   hasFullBundle: Boolean(hasFullBundle),
 });
 
+const activeCheckoutLocks = new Set();
+
+const checkExistingEnrollmentAccess = async ({
+  reqUser,
+  accountEmail,
+  dayIds = [],
+  isBundleRequest = false,
+}) => {
+  const userFilter = reqUser?._id ? { _id: reqUser._id } : { email: accountEmail };
+  const [userDoc, existingEnrollments] = await Promise.all([
+    User.findOne(userFilter).lean(),
+    Enrollment.find(
+      {
+        email: accountEmail,
+        status: { $in: PAID_OR_UNLOCKED_STATUSES },
+      },
+      { isBundle: 1, purchaseType: 1, dayIds: 1 }
+    ).lean(),
+  ]);
+
+  const revokedSet = new Set(userDoc?.revokedCourses || []);
+  const ownedDaysSet = new Set();
+
+  for (const id of userDoc?.purchasedCourses || []) {
+    if (!revokedSet.has(id)) {
+      ownedDaysSet.add(id);
+    }
+  }
+  for (const enrollment of existingEnrollments) {
+    for (const id of enrollment.dayIds || []) {
+      if (!revokedSet.has(id)) {
+        ownedDaysSet.add(id);
+      }
+    }
+  }
+
+  const hasBundleFromEnrollments = existingEnrollments.some(
+    (item) =>
+      Boolean(item.isBundle) ||
+      item.purchaseType === 'bundle_9_day' ||
+      (Array.isArray(item.dayIds) && item.dayIds.length >= ALL_DAY_IDS.length)
+  );
+
+  const hasActiveFullBundle =
+    revokedSet.size === 0 &&
+    (Boolean(userDoc?.hasFullBundle) ||
+      hasBundleFromEnrollments ||
+      ownedDaysSet.size >= ALL_DAY_IDS.length);
+
+  if (hasActiveFullBundle) {
+    return {
+      duplicate: true,
+      status: 409,
+      message: 'You already have full bundle access',
+      hasFullBundle: true,
+      ownedDays: Array.from(ownedDaysSet).sort((a, b) => a - b),
+      userDoc,
+    };
+  }
+
+  if (!isBundleRequest && Array.isArray(dayIds) && dayIds.length > 0) {
+    const alreadyOwned = dayIds.filter(
+      (id) => ownedDaysSet.has(id) && !revokedSet.has(id)
+    );
+
+    if (alreadyOwned.length === dayIds.length) {
+      return {
+        duplicate: true,
+        status: 409,
+        message:
+          dayIds.length === 1
+            ? 'You are already enrolled in this course'
+            : 'You are already enrolled in these courses',
+        hasFullBundle: false,
+        ownedDays: Array.from(ownedDaysSet).sort((a, b) => a - b),
+        userDoc,
+      };
+    }
+
+    if (alreadyOwned.length > 0) {
+      return {
+        duplicate: true,
+        status: 409,
+        message: `You are already enrolled in Day ${alreadyOwned.join(', ')}. Please remove already enrolled courses from your cart.`,
+        hasFullBundle: false,
+        ownedDays: Array.from(ownedDaysSet).sort((a, b) => a - b),
+        userDoc,
+      };
+    }
+  }
+
+  return {
+    duplicate: false,
+    hasFullBundle: false,
+    ownedDays: Array.from(ownedDaysSet).sort((a, b) => a - b),
+    userDoc,
+  };
+};
+
+const claimUserAccessAtomically = async ({
+  userDoc,
+  unlockedDayIds,
+  isBundleOrder,
+}) => {
+  if (!userDoc?._id) return { ok: true, previousUser: null };
+
+  const matchQuery = isBundleOrder
+    ? {
+        _id: userDoc._id,
+        $or: [
+          { hasFullBundle: { $ne: true } },
+          { revokedCourses: { $exists: true, $ne: [] } },
+        ],
+      }
+    : {
+        _id: userDoc._id,
+        $and: [
+          {
+            $or: [
+              { hasFullBundle: { $ne: true } },
+              { revokedCourses: { $in: unlockedDayIds } },
+            ],
+          },
+          {
+            $or: [
+              { purchasedCourses: { $not: { $all: unlockedDayIds } } },
+              { revokedCourses: { $in: unlockedDayIds } },
+            ],
+          },
+        ],
+      };
+
+  const updateDoc = {
+    $addToSet: { purchasedCourses: { $each: unlockedDayIds } },
+    $pull: { revokedCourses: { $in: unlockedDayIds } },
+    ...(isBundleOrder ? { $set: { hasFullBundle: true } } : {}),
+  };
+
+  const previousUser = await User.findOneAndUpdate(matchQuery, updateDoc, {
+    new: false,
+  }).lean();
+
+  if (!previousUser) {
+    return {
+      ok: false,
+      message: isBundleOrder
+        ? 'You already have full bundle access'
+        : unlockedDayIds.length === 1
+          ? 'You are already enrolled in this course'
+          : 'You are already enrolled in these courses',
+    };
+  }
+
+  let updatedUser = await User.findById(userDoc._id).lean();
+  if (
+    updatedUser &&
+    !updatedUser.hasFullBundle &&
+    (updatedUser.purchasedCourses || []).length >= ALL_DAY_IDS.length &&
+    (updatedUser.revokedCourses || []).length === 0
+  ) {
+    updatedUser = await User.findByIdAndUpdate(
+      userDoc._id,
+      { $set: { hasFullBundle: true } },
+      { new: true }
+    ).lean();
+  }
+
+  return { ok: true, previousUser, updatedUser };
+};
+
 /**
  * POST /api/payments/validate-coupon
  */
@@ -287,6 +457,16 @@ const validateCoupon = async (req, res, next) => {
       purchase = await applyLiveCoursePricing(resolved);
     }
 
+    const isFullBundlePurchase =
+      Boolean(purchase.isBundle) || purchase.purchaseType === 'bundle_9_day';
+    if (!isFullBundlePurchase) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: 'Coupons are valid only on the Full Bundle.',
+      });
+    }
+
     const check = validateCouponForPurchase(couponDoc, {
       purchaseType: purchase.purchaseType,
       isBundle: purchase.isBundle,
@@ -299,6 +479,29 @@ const validateCoupon = async (req, res, next) => {
         valid: false,
         message: check.message,
       });
+    }
+
+    const accountEmail = String(req.user?.email || '').trim().toLowerCase();
+    if (accountEmail) {
+      const grantsFull =
+        Boolean(purchase.isBundle) ||
+        couponDoc.discountType === 'FULL_FREE' ||
+        couponDoc.applicableTo !== 'SINGLE_DAY';
+      const dupCheck = await checkExistingEnrollmentAccess({
+        reqUser: req.user,
+        accountEmail,
+        dayIds: purchase.dayIds || [],
+        isBundleRequest: grantsFull,
+      });
+      if (dupCheck.duplicate) {
+        return res.status(dupCheck.status).json({
+          success: false,
+          valid: false,
+          alreadyEnrolled: true,
+          hasFullBundle: dupCheck.hasFullBundle,
+          message: dupCheck.message,
+        });
+      }
     }
 
     const label = formatCouponLabel(couponDoc);
@@ -331,6 +534,7 @@ const validateCoupon = async (req, res, next) => {
  * Validates a 100% free coupon in MongoDB, records a ₹0 Enrollment, and unlocks courses.
  */
 const claimFreeCouponCheckout = async (req, res, next) => {
+  let lockKey = '';
   try {
     const customer = validateCustomer(req.body);
     if (customer.error) {
@@ -342,6 +546,18 @@ const claimFreeCouponCheckout = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please enter a coupon code.' });
     }
 
+    const accountEmail = String(req.user?.email || customer.email)
+      .trim()
+      .toLowerCase();
+    lockKey = `free:${accountEmail}`;
+    if (activeCheckoutLocks.has(lockKey)) {
+      return res.status(409).json({
+        success: false,
+        message: 'Enrollment is already being processed. Please wait.',
+      });
+    }
+    activeCheckoutLocks.add(lockKey);
+
     await ensureDefaultCouponsSeeded();
     const couponDoc = await Coupon.findOne({ code: normalizedCode }).lean();
 
@@ -350,6 +566,13 @@ const claimFreeCouponCheckout = async (req, res, next) => {
       return res.status(400).json({ success: false, message: resolved.error });
     }
     const purchase = await applyLiveCoursePricing(resolved);
+
+    if (!purchase.isBundle && purchase.purchaseType !== 'bundle_9_day') {
+      return res.status(400).json({
+        success: false,
+        message: 'Coupons are valid only on the Full Bundle.',
+      });
+    }
 
     const check = validateCouponForPurchase(couponDoc, {
       purchaseType: purchase.purchaseType,
@@ -365,31 +588,6 @@ const claimFreeCouponCheckout = async (req, res, next) => {
         message: 'Coupon does not cover 100% of this order. Please complete payment with Razorpay.',
       });
     }
-
-    const claimedCoupon = await Coupon.findOneAndUpdate(
-      {
-        _id: couponDoc._id,
-        isActive: true,
-        $or: [
-          { maxUses: null },
-          { maxUses: { $exists: false } },
-          { $expr: { $lt: ['$usedCount', '$maxUses'] } },
-        ],
-      },
-      { $inc: { usedCount: 1 } },
-      { new: true }
-    );
-
-    if (!claimedCoupon) {
-      return res.status(400).json({
-        success: false,
-        message: 'Coupon usage limit reached',
-      });
-    }
-
-    const accountEmail = String(req.user?.email || customer.email)
-      .trim()
-      .toLowerCase();
 
     const activeCourses = await Course.find(
       { isActive: true },
@@ -416,6 +614,68 @@ const claimFreeCouponCheckout = async (req, res, next) => {
 
     const isBundleOrder =
       grantsFullAccess || unlockedDayIds.length >= ALL_DAY_IDS.length;
+
+    const dupCheck = await checkExistingEnrollmentAccess({
+      reqUser: req.user,
+      accountEmail,
+      dayIds: unlockedDayIds,
+      isBundleRequest: isBundleOrder,
+    });
+    if (dupCheck.duplicate) {
+      return res.status(dupCheck.status).json({
+        success: false,
+        alreadyEnrolled: true,
+        hasFullBundle: dupCheck.hasFullBundle,
+        message: dupCheck.message,
+      });
+    }
+
+    const claimResult = await claimUserAccessAtomically({
+      userDoc: dupCheck.userDoc,
+      unlockedDayIds,
+      isBundleOrder,
+    });
+    if (!claimResult.ok) {
+      return res.status(409).json({
+        success: false,
+        alreadyEnrolled: true,
+        message: claimResult.message,
+      });
+    }
+
+    const rollbackUserClaim = async () => {
+      if (!claimResult.previousUser?._id) return;
+      await User.findByIdAndUpdate(claimResult.previousUser._id, {
+        $set: {
+          purchasedCourses: claimResult.previousUser.purchasedCourses || [],
+          revokedCourses: claimResult.previousUser.revokedCourses || [],
+          hasFullBundle: Boolean(claimResult.previousUser.hasFullBundle),
+        },
+      }).catch(() => {});
+    };
+
+    const claimedCoupon = await Coupon.findOneAndUpdate(
+      {
+        _id: couponDoc._id,
+        isActive: true,
+        $or: [
+          { maxUses: null },
+          { maxUses: { $exists: false } },
+          { $expr: { $lt: ['$usedCount', '$maxUses'] } },
+        ],
+      },
+      { $inc: { usedCount: 1 } },
+      { new: true }
+    );
+
+    if (!claimedCoupon) {
+      await rollbackUserClaim();
+      return res.status(400).json({
+        success: false,
+        message: 'Coupon usage limit reached',
+      });
+    }
+
     const resolvedCourseTitle = isBundleOrder
       ? BUNDLE_COURSE_TITLE
       : unlockedDayIds.map((id) => DAY_TITLES[id] || `Day ${id} Session`).join(', ');
@@ -429,53 +689,47 @@ const claimFreeCouponCheckout = async (req, res, next) => {
       .toString('hex')
       .toUpperCase()}`;
 
-    const enrollment = await Enrollment.create({
-      fullName: customer.fullName,
-      phone: customer.phone,
-      email: accountEmail,
-      purchaseType: isBundleOrder ? 'bundle_9_day' : 'single_day',
-      isBundle: isBundleOrder,
-      courseTitle: resolvedCourseTitle,
-      dayIds: unlockedDayIds,
-      amount: 0,
-      originalAmount: check.originalAmount,
-      discountAmount: check.discountAmount,
-      couponCode: couponDoc.code,
-      paymentMethod: 'free_coupon',
-      razorpayOrderId: couponOrderId,
-      razorpayPaymentId: couponPaymentId,
-      razorpaySignature: `FREE_COUPON_${couponDoc.code}`,
-      status: 'free_coupon',
-    });
-
-    const userFilter = req.user?._id ? { _id: req.user._id } : { email: accountEmail };
-    const userDoc = await User.findOne(userFilter);
-    let formattedUser = null;
-    let finalHasFullBundle = isBundleOrder;
-
-    if (userDoc) {
-      const revokedSet = new Set(userDoc.revokedCourses || []);
-      const mergedSet = new Set([...(userDoc.purchasedCourses || []), ...unlockedDayIds]);
-      for (const dayId of unlockedDayIds) {
-        revokedSet.delete(dayId);
-      }
-
-      const finalPurchasedCourses = Array.from(mergedSet).sort((a, b) => a - b);
-      finalHasFullBundle =
-        isBundleOrder ||
-        Boolean(userDoc.hasFullBundle) ||
-        (finalPurchasedCourses.length >= ALL_DAY_IDS.length && revokedSet.size === 0);
-
-      userDoc.purchasedCourses = finalPurchasedCourses;
-      userDoc.revokedCourses = Array.from(revokedSet).sort((a, b) => a - b);
-      userDoc.hasFullBundle = finalHasFullBundle;
-      await userDoc.save();
-      formattedUser = formatUserAccessPayload(
-        userDoc,
-        finalPurchasedCourses,
-        finalHasFullBundle
+    let enrollment;
+    try {
+      enrollment = await Enrollment.create({
+        fullName: customer.fullName,
+        phone: customer.phone,
+        email: accountEmail,
+        purchaseType: isBundleOrder ? 'bundle_9_day' : 'single_day',
+        isBundle: isBundleOrder,
+        courseTitle: resolvedCourseTitle,
+        dayIds: unlockedDayIds,
+        amount: 0,
+        originalAmount: check.originalAmount,
+        discountAmount: check.discountAmount,
+        couponCode: couponDoc.code,
+        paymentMethod: 'free_coupon',
+        razorpayOrderId: couponOrderId,
+        razorpayPaymentId: couponPaymentId,
+        razorpaySignature: `FREE_COUPON_${couponDoc.code}`,
+        status: 'free_coupon',
+      });
+    } catch (createErr) {
+      await rollbackUserClaim();
+      await Coupon.updateOne({ _id: couponDoc._id }, { $inc: { usedCount: -1 } }).catch(
+        () => {}
       );
+      throw createErr;
     }
+
+    const activeUserDoc = claimResult.updatedUser || claimResult.previousUser;
+    const finalPurchasedCourses = Array.isArray(activeUserDoc?.purchasedCourses)
+      ? [...activeUserDoc.purchasedCourses].sort((a, b) => a - b)
+      : unlockedDayIds;
+    const finalHasFullBundle =
+      Boolean(activeUserDoc?.hasFullBundle) || isBundleOrder;
+    const formattedUser = activeUserDoc
+      ? formatUserAccessPayload(
+          activeUserDoc,
+          finalPurchasedCourses,
+          finalHasFullBundle
+        )
+      : null;
 
     const frontendBase = String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(
       /\/+$/,
@@ -510,6 +764,10 @@ const claimFreeCouponCheckout = async (req, res, next) => {
     });
   } catch (err) {
     next(err);
+  } finally {
+    if (lockKey) {
+      activeCheckoutLocks.delete(lockKey);
+    }
   }
 };
 
@@ -529,6 +787,25 @@ const createOrder = async (req, res, next) => {
     }
     const purchase = await applyLiveCoursePricing(resolved);
 
+    const accountEmail = String(req.user?.email || customer.email)
+      .trim()
+      .toLowerCase();
+    const dupCheck = await checkExistingEnrollmentAccess({
+      reqUser: req.user,
+      accountEmail,
+      dayIds: purchase.dayIds || [],
+      isBundleRequest:
+        Boolean(purchase.isBundle) || purchase.purchaseType === 'bundle_9_day',
+    });
+    if (dupCheck.duplicate) {
+      return res.status(dupCheck.status).json({
+        success: false,
+        alreadyEnrolled: true,
+        hasFullBundle: dupCheck.hasFullBundle,
+        message: dupCheck.message,
+      });
+    }
+
     let payableAmount = purchase.amount;
     let originalAmount = purchase.amount;
     let discountAmount = 0;
@@ -536,6 +813,12 @@ const createOrder = async (req, res, next) => {
 
     const rawCoupon = normalizeCouponCode(req.body?.couponCode ?? req.body?.code);
     if (rawCoupon) {
+      if (!purchase.isBundle && purchase.purchaseType !== 'bundle_9_day') {
+        return res.status(400).json({
+          success: false,
+          message: 'Coupons are valid only on the Full Bundle.',
+        });
+      }
       await ensureDefaultCouponsSeeded();
       const couponDoc = await Coupon.findOne({ code: rawCoupon }).lean();
       const check = validateCouponForPurchase(couponDoc, {
@@ -672,7 +955,7 @@ const verifyPayment = async (req, res, next) => {
     let originalAmount = purchase.amount;
     let discountAmount = 0;
 
-    if (rawCoupon) {
+    if (rawCoupon && isBundleOrder) {
       appliedCouponDoc = await Coupon.findOne({ code: rawCoupon }).lean();
       if (appliedCouponDoc) {
         const discountInfo = calculateCouponDiscount(appliedCouponDoc, purchase.amount);
@@ -682,9 +965,26 @@ const verifyPayment = async (req, res, next) => {
       }
     }
 
-    let enrollment = await Enrollment.findOne({ razorpayPaymentId });
+    let enrollment = await Enrollment.findOne({
+      $or: [{ razorpayPaymentId }, { razorpayOrderId }],
+    });
     let isNewEnrollment = false;
     if (!enrollment) {
+      const dupCheck = await checkExistingEnrollmentAccess({
+        reqUser: req.user,
+        accountEmail,
+        dayIds: purchase.dayIds || [],
+        isBundleRequest: isBundleOrder,
+      });
+      if (dupCheck.duplicate) {
+        return res.status(dupCheck.status).json({
+          success: false,
+          alreadyEnrolled: true,
+          hasFullBundle: dupCheck.hasFullBundle,
+          message: dupCheck.message,
+        });
+      }
+
       enrollment = await Enrollment.create({
         fullName: customer.fullName,
         phone: customer.phone,
@@ -713,42 +1013,57 @@ const verifyPayment = async (req, res, next) => {
       }
     }
 
+    const userFilter = req.user?._id ? { _id: req.user._id } : { email: accountEmail };
+    let updatedUser = await User.findOneAndUpdate(
+      userFilter,
+      {
+        $addToSet: { purchasedCourses: { $each: purchase.dayIds } },
+        $pull: { revokedCourses: { $in: purchase.dayIds } },
+        ...(isBundleOrder ? { $set: { hasFullBundle: true } } : {}),
+      },
+      { new: true }
+    ).lean();
+
+    if (
+      updatedUser &&
+      !updatedUser.hasFullBundle &&
+      (updatedUser.purchasedCourses || []).length >= ALL_DAY_IDS.length &&
+      (updatedUser.revokedCourses || []).length === 0
+    ) {
+      updatedUser = await User.findByIdAndUpdate(
+        updatedUser._id,
+        { $set: { hasFullBundle: true } },
+        { new: true }
+      ).lean();
+    }
+
     const paidEnrollments = await Enrollment.find({
       email: accountEmail,
       status: { $in: PAID_OR_UNLOCKED_STATUSES },
     }).sort({ createdAt: -1 });
 
-    const userDoc = await User.findOne({ email: accountEmail });
-    const revokedSet = new Set(userDoc?.revokedCourses || []);
+    const revokedSet = new Set(updatedUser?.revokedCourses || []);
     const paidDayIds = collectUniquePurchasedDays(paidEnrollments).filter(
       (id) => !revokedSet.has(id) || purchase.dayIds.includes(id)
     );
-    const mergedSet = new Set([...(userDoc?.purchasedCourses || []), ...paidDayIds]);
-    for (const newlyBought of purchase.dayIds) {
-      mergedSet.add(newlyBought);
-      revokedSet.delete(newlyBought);
-    }
+    const mergedSet = new Set([
+      ...(updatedUser?.purchasedCourses || []),
+      ...paidDayIds,
+    ]);
     const purchasedDayIds = Array.from(mergedSet).sort((a, b) => a - b);
     const hasFullBundle =
       isBundleOrder ||
-      Boolean(userDoc?.hasFullBundle) ||
-      purchasedDayIds.length >= ALL_DAY_IDS.length ||
+      Boolean(updatedUser?.hasFullBundle) ||
+      (purchasedDayIds.length >= ALL_DAY_IDS.length && revokedSet.size === 0) ||
       paidEnrollments.some(
         (item) =>
           (item.isBundle || item.purchaseType === 'bundle_9_day') &&
           revokedSet.size === 0
       );
 
-    await User.findOneAndUpdate(
-      { email: accountEmail },
-      {
-        $set: {
-          purchasedCourses: purchasedDayIds,
-          revokedCourses: Array.from(revokedSet).sort((a, b) => a - b),
-          hasFullBundle,
-        },
-      }
-    );
+    if (updatedUser && hasFullBundle && !updatedUser.hasFullBundle) {
+      await User.updateOne({ _id: updatedUser._id }, { $set: { hasFullBundle: true } });
+    }
 
     if (isNewEnrollment) {
       const courseTitle = resolvedCourseTitle;

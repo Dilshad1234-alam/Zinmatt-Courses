@@ -5,7 +5,9 @@
   "main": "server.js",
   "scripts": {
     "dev": "node --watch server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "cleanup:enrollments": "node scripts/cleanupEnrollments.js",
+    "cleanup:enrollments:dry": "node scripts/cleanupEnrollments.js --dry-run"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

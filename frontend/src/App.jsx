@@ -283,11 +283,14 @@ export default function App() {
 
   const openDayInCart = (day) => {
     setCartItems((prev) => {
-      if (prev.some((existing) => existing.id === day.id)) {
-        return prev;
+      const nonBundleItems = prev.filter(
+        (existing) => existing.id !== fullProgramDetails.id && !existing.isBundle
+      );
+      if (nonBundleItems.some((existing) => existing.id === day.id)) {
+        return nonBundleItems;
       }
       return [
-        ...prev,
+        ...nonBundleItems,
         {
           id: day.id,
           title: day.title,
@@ -305,6 +308,11 @@ export default function App() {
       openAuthModal('login');
       return;
     }
+    if (hasFullBundleAccess) {
+      setModalState(null);
+      handleOpenPreview(courses[0] || { id: 'day-1' });
+      return;
+    }
     openProgramInCart();
   };
 
@@ -312,6 +320,14 @@ export default function App() {
     if (!isAuthenticated) {
       setPendingEnrollTarget({ type: 'day', day });
       openAuthModal('login');
+      return;
+    }
+    if (
+      day?.id &&
+      (hasFullBundleAccess || effectivePurchasedDayIds.includes(day.id))
+    ) {
+      setModalState(null);
+      handleOpenPreview(day);
       return;
     }
     openDayInCart(day);
@@ -330,14 +346,26 @@ export default function App() {
     if (!target || !authedUser) return;
 
     const ownedSlugs = toDaySlugs(authedUser);
+    const ownsFull =
+      Boolean(authedUser.hasFullBundle) ||
+      (courses.length > 0 && courses.every((item) => ownedSlugs.includes(item.id)));
+
     if (target.type === 'bundle') {
-      if (ownedSlugs.length < courses.length) {
-        openProgramInCart();
+      if (ownsFull) {
+        setModalState(null);
+        handleNavigate('/preview/day-1');
+        return;
       }
+      openProgramInCart();
       return;
     }
 
-    if (target.type === 'day' && target.day?.id && !ownedSlugs.includes(target.day.id)) {
+    if (target.type === 'day' && target.day?.id) {
+      if (ownsFull || ownedSlugs.includes(target.day.id)) {
+        setModalState(null);
+        handleNavigate(`/preview/${target.day.id}`);
+        return;
+      }
       openDayInCart(target.day);
     }
   };
@@ -490,6 +518,8 @@ export default function App() {
           key={`${modalState.type}-${modalState.day?.id || modalState.title || 'modal'}`}
           modalState={modalState}
           courses={courses}
+          hasFullBundle={hasFullBundleAccess}
+          purchasedDayIds={effectivePurchasedDayIds}
           onClose={() => setModalState(null)}
           cartItems={visibleCartItems}
           onRemoveFromCart={handleRemoveFromCart}

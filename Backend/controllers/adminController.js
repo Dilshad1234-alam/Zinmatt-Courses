@@ -345,6 +345,27 @@ const validateCourseAccessPayload = (body = {}, availableDayNumbers = ALL_DAY_ID
   };
 };
 
+const REGISTERED_USER_LOOKUP_STAGES = [
+  {
+    $lookup: {
+      from: User.collection.name,
+      localField: 'email',
+      foreignField: 'email',
+      as: '_registeredUser',
+    },
+  },
+  {
+    $match: {
+      '_registeredUser.0': { $exists: true },
+    },
+  },
+  {
+    $project: {
+      _registeredUser: 0,
+    },
+  },
+];
+
 /**
  * GET /api/admin/stats
  */
@@ -359,7 +380,7 @@ const getStats = async (req, res, next) => {
     const [
       revenueAgg,
       monthlyAgg,
-      totalEnrollments,
+      registeredEnrollmentCountAgg,
       totalUsers,
       activeCourses,
       recentEnrollmentsRaw,
@@ -367,6 +388,7 @@ const getStats = async (req, res, next) => {
     ] = await Promise.all([
       Enrollment.aggregate([
         { $match: { status: { $in: ENROLLMENT_COMPLETED_STATUSES } } },
+        ...REGISTERED_USER_LOOKUP_STAGES,
         {
           $group: {
             _id: null,
@@ -381,6 +403,7 @@ const getStats = async (req, res, next) => {
             createdAt: { $type: 'date' },
           },
         },
+        ...REGISTERED_USER_LOOKUP_STAGES,
         {
           $group: {
             _id: {
@@ -396,12 +419,24 @@ const getStats = async (req, res, next) => {
         },
         { $sort: { _id: -1 } },
       ]),
-      Enrollment.countDocuments({ status: { $in: ENROLLMENT_COMPLETED_STATUSES } }),
+      Enrollment.aggregate([
+        { $match: { status: { $in: ENROLLMENT_COMPLETED_STATUSES } } },
+        ...REGISTERED_USER_LOOKUP_STAGES,
+        { $group: { _id: '$email' } },
+        { $count: 'count' },
+      ]),
       User.countDocuments(),
       Course.countDocuments({ isActive: true }),
-      Enrollment.find({ status: { $in: ENROLLMENT_COMPLETED_STATUSES } }).sort({ createdAt: -1 }).limit(8).lean(),
+      Enrollment.aggregate([
+        { $match: { status: { $in: ENROLLMENT_COMPLETED_STATUSES } } },
+        ...REGISTERED_USER_LOOKUP_STAGES,
+        { $sort: { createdAt: -1 } },
+        { $limit: 8 },
+      ]),
       buildCourseTitleMap(),
     ]);
+
+    const totalEnrollments = registeredEnrollmentCountAgg[0]?.count || 0;
 
     const monthlyMap = new Map();
     for (const bucket of monthlyAgg) {
@@ -675,10 +710,12 @@ const getEnrollments = async (req, res, next) => {
           ? { $and: andConditions }
           : {};
 
-    const enrollmentsRaw = await Enrollment.find(filter)
-      .sort({ createdAt: -1 })
-      .limit(250)
-      .lean();
+    const enrollmentsRaw = await Enrollment.aggregate([
+      { $match: filter },
+      ...REGISTERED_USER_LOOKUP_STAGES,
+      { $sort: { createdAt: -1 } },
+      { $limit: 250 },
+    ]);
 
     const enrollments = enrollmentsRaw.map((item) =>
       formatEnrollmentItem(item, courseTitleMap)
@@ -957,7 +994,11 @@ const exportAdminData = async (req, res, next) => {
     }
 
     const [enrollmentsRaw, courseTitleMap] = await Promise.all([
-      Enrollment.find(matchFilter).sort({ createdAt: -1 }).lean(),
+      Enrollment.aggregate([
+        { $match: matchFilter },
+        ...REGISTERED_USER_LOOKUP_STAGES,
+        { $sort: { createdAt: -1 } },
+      ]),
       buildCourseTitleMap(),
     ]);
 
