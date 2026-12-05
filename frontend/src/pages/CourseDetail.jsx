@@ -18,6 +18,7 @@ import {
   Users,
 } from 'lucide-react';
 import { fullProgramDetails, googleReviews, programDays } from '../data/coursesData';
+import { COURSES_API_BASE } from '../context/AuthContext';
 import { ReviewAvatar } from './Home';
 
 function DetailCoverVisual({ day }) {
@@ -106,7 +107,11 @@ export default function CourseDetail({
   onOpenPreview,
 }) {
   const activeCourses = courses.length > 0 ? courses : programDays;
-  const isPurchased = hasFullBundle || purchasedDayIds.includes(day.id);
+  const [liveCourseOverride, setLiveCourseOverride] = useState(null);
+  const overrideForDay =
+    liveCourseOverride?.slug === day.id ? liveCourseOverride : null;
+  const effectiveDay = overrideForDay ? { ...day, ...overrideForDay } : day;
+  const isPurchased = hasFullBundle || purchasedDayIds.includes(effectiveDay.id);
   const ownsFullBundle =
     hasFullBundle ||
     (activeCourses.length > 0 &&
@@ -119,10 +124,29 @@ export default function CourseDetail({
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    let cancelled = false;
+
+    fetch(`${COURSES_API_BASE}/${day.id}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.course) {
+          setLiveCourseOverride({
+            ...data.course,
+            slug: day.id,
+            imageUrl: data.course.imageUrl || data.course.coverImage || '',
+            coverImage: data.course.imageUrl || data.course.coverImage || '',
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [day.id]);
 
-  const coursePrice = day.price ?? 199;
-  const dayPayload = { ...day, price: coursePrice };
+  const coursePrice = effectiveDay.price ?? 199;
+  const dayPayload = { ...effectiveDay, price: coursePrice };
 
   const sessionIncludes = [
     {
@@ -224,7 +248,7 @@ export default function CourseDetail({
             {/* Left Side: Day Cover Visual */}
             <div className="lg:col-span-6">
               <div className="relative aspect-[4/3] min-h-[340px] sm:min-h-[400px] lg:min-h-[440px] w-full rounded-2xl overflow-hidden bg-[#000000] border border-[#e5e5e5] shadow-lg">
-                <DetailCoverVisual day={day} />
+                <DetailCoverVisual day={effectiveDay} />
               </div>
             </div>
 
@@ -232,13 +256,13 @@ export default function CourseDetail({
             <div className="lg:col-span-6 space-y-5">
               <div>
                 <p className="font-body text-xs font-bold uppercase tracking-wider text-[#ff6100]">
-                  {day.badgeLabel}
+                  {effectiveDay.badgeLabel}
                 </p>
                 <h1 className="font-heading font-bold text-3xl sm:text-4xl text-[#000000] leading-tight mt-1.5">
-                  {day.title}
+                  {effectiveDay.title}
                 </h1>
                 <p className="font-body text-sm sm:text-base text-[#525252] leading-relaxed mt-3">
-                  {day.description}
+                  {effectiveDay.description}
                 </p>
               </div>
 

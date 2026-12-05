@@ -941,7 +941,7 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                     Courses Management
                   </h2>
                   <p className="font-body text-xs text-[#525252] mt-0.5">
-                    Add, edit, or delete courses with card images, preview/video URLs, pricing, and topics saved in MongoDB.
+                    Add, edit, or delete courses with card images, video URLs, pricing, and topics saved in MongoDB.
                   </p>
                 </div>
                 <span className="font-body text-xs font-bold bg-[#f8f8f8] border border-[#e5e5e5] text-[#000000] px-3 py-1 rounded-full">
@@ -957,7 +957,7 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                       <th className="py-3 px-5">Title &amp; Mentor</th>
                       <th className="py-3 px-5">Price</th>
                       <th className="py-3 px-5">Topics</th>
-                      <th className="py-3 px-5">Preview / Video URL</th>
+                      <th className="py-3 px-5">Video URL</th>
                       <th className="py-3 px-5">Status</th>
                       <th className="py-3 px-5 text-right">Action</th>
                     </tr>
@@ -1002,14 +1002,13 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                             <td className="py-3.5 px-5 text-xs text-[#525252] whitespace-nowrap">
                               {course.topics?.length || 0} topics
                             </td>
-                            <td className="py-3.5 px-5 font-mono text-xs text-[#525252] max-w-[220px]">
-                              <span className="block truncate">
-                                {course.previewUrl || `/preview/day-${course.dayNumber}`}
-                              </span>
-                              {course.videoUrl && (
-                                <span className="block truncate text-[11px] text-[#ff6100]">
-                                  Video: {course.videoUrl}
+                            <td className="py-3.5 px-5 font-mono text-xs text-[#525252] max-w-[240px]">
+                              {course.videoUrl ? (
+                                <span className="block truncate text-[#ff6100] font-semibold">
+                                  {course.videoUrl}
                                 </span>
+                              ) : (
+                                <span className="block text-[#525252]">No video added</span>
                               )}
                             </td>
                             <td className="py-3.5 px-5 whitespace-nowrap">

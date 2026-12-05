@@ -28,9 +28,6 @@ export function CourseFormModal({
   const [price, setPrice] = useState(String(course?.price ?? 199));
   const [imageUrl, setImageUrl] = useState(course?.imageUrl || course?.coverImage || '');
   const [failedPreviewUrl, setFailedPreviewUrl] = useState('');
-  const [previewUrl, setPreviewUrl] = useState(
-    course?.previewUrl || `/preview/day-${initialDay}`
-  );
   const [videoUrl, setVideoUrl] = useState(course?.videoUrl || '');
   const [description, setDescription] = useState(course?.description || '');
   const [topicsText, setTopicsText] = useState(
@@ -51,9 +48,6 @@ export function CourseFormModal({
     const num = Number(val);
     if (!dayLabelTouched && Number.isInteger(num) && num >= 1) {
       setDayLabel(`Day ${num}`);
-    }
-    if (!isEditing && Number.isInteger(num) && num >= 1) {
-      setPreviewUrl(`/preview/day-${num}`);
     }
   };
 
@@ -89,10 +83,6 @@ export function CourseFormModal({
       setLocalError('Image URL must start with "/", "http://", or "https://".');
       return;
     }
-    if (!isSafeUrlInput(previewUrl)) {
-      setLocalError('Preview URL must start with "/", "http://", or "https://".');
-      return;
-    }
     if (!isSafeUrlInput(videoUrl)) {
       setLocalError('Video URL must start with "/", "http://", or "https://".');
       return;
@@ -124,7 +114,6 @@ export function CourseFormModal({
         price: Math.round(parsedPrice),
         imageUrl: trimmedImage,
         videoUrl: videoUrl.trim(),
-        previewUrl: previewUrl.trim() || `/preview/day-${parsedDay}`,
         description: cleanDescription,
         topics,
         isActive,
@@ -302,40 +291,21 @@ export function CourseFormModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="admin-course-preview"
-                className="block font-body text-xs font-semibold text-[#000000] mb-1"
-              >
-                Preview Route / URL
-              </label>
-              <input
-                id="admin-course-preview"
-                type="text"
-                value={previewUrl}
-                onChange={(e) => setPreviewUrl(e.target.value)}
-                placeholder="/preview/day-1 or https://..."
-                className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] focus:outline-none focus:border-[#ff6100]"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="admin-course-video"
-                className="block font-body text-xs font-semibold text-[#000000] mb-1"
-              >
-                Course Video URL (optional)
-              </label>
-              <input
-                id="admin-course-video"
-                type="text"
-                value={videoUrl}
-                onChange={(e) => setVideoUrl(e.target.value)}
-                placeholder="https://.../session.mp4"
-                className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] focus:outline-none focus:border-[#ff6100]"
-              />
-            </div>
+          <div>
+            <label
+              htmlFor="admin-course-video"
+              className="block font-body text-xs font-semibold text-[#000000] mb-1"
+            >
+              Course Video URL (optional)
+            </label>
+            <input
+              id="admin-course-video"
+              type="text"
+              value={videoUrl}
+              onChange={(e) => setVideoUrl(e.target.value)}
+              placeholder="https://youtu.be/... or https://.../session.mp4"
+              className="w-full font-body text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg px-3 py-2 text-[#000000] focus:outline-none focus:border-[#ff6100]"
+            />
           </div>
 
           <div>
