@@ -607,3 +607,90 @@ export function ManageAccessModal({
     </div>
   );
 }
+
+export function DeleteEnrollmentModal({ enrollment, onClose, onConfirm, deleting }) {
+  const isBundle = Boolean(
+    enrollment.isBundle || enrollment.purchaseType === 'bundle_9_day'
+  );
+  const courseLabel = isBundle ? 'All Bundle Courses' : enrollment.courseTitle;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#000000]/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-enrollment-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[440px] bg-[#ffffff] text-[#000000] border border-[#e5e5e5] rounded-2xl p-6 shadow-2xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-xl bg-[#ff6100] text-[#ffffff] flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" />
+            </span>
+            <div>
+              <span className="block font-body text-[11px] font-bold uppercase tracking-wider text-[#ff6100]">
+                Confirm Delete
+              </span>
+              <h2
+                id="delete-enrollment-title"
+                className="font-heading font-bold text-lg text-[#000000]"
+              >
+                Delete this order?
+              </h2>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="w-8 h-8 rounded-full text-[#525252] hover:bg-[#f8f8f8] hover:text-[#000000] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="bg-[#f8f8f8] border border-[#e5e5e5] rounded-xl p-3.5 space-y-1">
+          <p className="font-heading font-bold text-sm text-[#000000]">
+            {enrollment.fullName}
+          </p>
+          <p className="font-body text-xs text-[#525252]">{enrollment.email}</p>
+          <p className="font-body text-xs font-semibold text-[#000000] pt-1">
+            {courseLabel} &bull; ₹{Number(enrollment.amount || 0).toLocaleString('en-IN')}
+          </p>
+          <p className="font-mono text-[11px] text-[#525252] truncate">
+            Order: {enrollment.razorpayOrderId}
+          </p>
+        </div>
+
+        <p className="font-body text-xs sm:text-sm text-[#525252] leading-relaxed">
+          Are you sure you want to delete this enrollment record? Click{' '}
+          <strong className="text-[#000000]">Yes</strong> to remove it from MongoDB or{' '}
+          <strong className="text-[#000000]">No</strong> to keep it.
+        </p>
+
+        <div className="flex items-center justify-end gap-2.5 pt-1">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onClose}
+            className="font-body text-sm font-semibold border border-[#e5e5e5] text-[#000000] hover:bg-[#f8f8f8] disabled:opacity-60 px-5 py-2 rounded-lg cursor-pointer"
+          >
+            No
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => onConfirm(enrollment)}
+            className="font-body text-sm font-bold bg-[#ff6100] hover:bg-[#000000] disabled:opacity-60 text-[#ffffff] px-6 py-2 rounded-lg transition-colors cursor-pointer"
+          >
+            {deleting ? 'Deleting...' : 'Yes'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

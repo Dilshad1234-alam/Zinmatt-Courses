@@ -8,6 +8,41 @@ const ALL_DAY_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const VALID_ROLES = new Set(['user', 'admin']);
 const VALID_PURCHASE_TYPES = new Set(['single_day', 'bundle_9_day']);
 const ENROLLMENT_COMPLETED_STATUSES = ['paid', 'free_coupon'];
+const VALID_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+const STATS_TIMEZONE = 'Asia/Kolkata';
+
+const getCurrentMonthKey = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: STATS_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date());
+  const year =
+    parts.find((p) => p.type === 'year')?.value || String(new Date().getUTCFullYear());
+  const month =
+    parts.find((p) => p.type === 'month')?.value ||
+    String(new Date().getUTCMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+};
+
+const NORMALIZED_REVENUE_EXPR = {
+  $cond: [
+    {
+      $and: [
+        { $eq: ['$amount', 1791] },
+        {
+          $or: [
+            { $eq: ['$isBundle', true] },
+            { $eq: ['$purchaseType', 'bundle_9_day'] },
+            { $gte: [{ $size: { $ifNull: ['$dayIds', []] } }, 9] },
+          ],
+        },
+      ],
+    },
+    999,
+    '$amount',
+  ],
+};
 
 const isSafeMediaOrRouteUrl = (value) => {
   const url = String(value || '').trim();
@@ -43,7 +78,17 @@ const escapeRegex = (value) =>
   String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const sanitizeSearchTerm = (raw) =>
-  typeof raw === 'string' ? raw.trim().slice(0, 100) : '';
+  typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
+
+const buildSearchTokens = (rawSearch) => {
+  const cleaned = sanitizeSearchTerm(rawSearch).replace(/^(?:order|pay)\s*:\s*/i, '');
+  if (!cleaned) return [];
+  return cleaned
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+};
 
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(String(id || ''));
 
@@ -303,12 +348,17 @@ const validateCourseAccessPayload = (body = {}, availableDayNumbers = ALL_DAY_ID
 /**
  * GET /api/admin/stats
  */
-const getStats = async (_req, res, next) => {
+const getStats = async (req, res, next) => {
   try {
     await ensureDefaultCoursesSeeded();
 
+    const currentMonth = getCurrentMonthKey();
+    const rawMonth = typeof req.query?.month === 'string' ? req.query.month.trim() : '';
+    const requestedMonth = VALID_MONTH_REGEX.test(rawMonth) ? rawMonth : currentMonth;
+
     const [
       revenueAgg,
+      monthlyAgg,
       totalEnrollments,
       totalUsers,
       activeCourses,
@@ -320,28 +370,31 @@ const getStats = async (_req, res, next) => {
         {
           $group: {
             _id: null,
-            totalRevenue: {
-              $sum: {
-                $cond: [
-                  {
-                    $and: [
-                      { $eq: ['$amount', 1791] },
-                      {
-                        $or: [
-                          { $eq: ['$isBundle', true] },
-                          { $eq: ['$purchaseType', 'bundle_9_day'] },
-                          { $gte: [{ $size: { $ifNull: ['$dayIds', []] } }, 9] },
-                        ],
-                      },
-                    ],
-                  },
-                  999,
-                  '$amount',
-                ],
-              },
-            },
+            totalRevenue: { $sum: NORMALIZED_REVENUE_EXPR },
           },
         },
+      ]),
+      Enrollment.aggregate([
+        {
+          $match: {
+            status: { $in: ENROLLMENT_COMPLETED_STATUSES },
+            createdAt: { $type: 'date' },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: '%Y-%m',
+                date: '$createdAt',
+                timezone: STATS_TIMEZONE,
+              },
+            },
+            revenue: { $sum: NORMALIZED_REVENUE_EXPR },
+            enrollments: { $sum: 1 },
+          },
+        },
+        { $sort: { _id: -1 } },
       ]),
       Enrollment.countDocuments({ status: { $in: ENROLLMENT_COMPLETED_STATUSES } }),
       User.countDocuments(),
@@ -349,6 +402,32 @@ const getStats = async (_req, res, next) => {
       Enrollment.find({ status: { $in: ENROLLMENT_COMPLETED_STATUSES } }).sort({ createdAt: -1 }).limit(8).lean(),
       buildCourseTitleMap(),
     ]);
+
+    const monthlyMap = new Map();
+    for (const bucket of monthlyAgg) {
+      if (bucket?._id) {
+        monthlyMap.set(bucket._id, {
+          month: bucket._id,
+          revenue: bucket.revenue || 0,
+          enrollments: bucket.enrollments || 0,
+        });
+      }
+    }
+    if (!monthlyMap.has(currentMonth)) {
+      monthlyMap.set(currentMonth, { month: currentMonth, revenue: 0, enrollments: 0 });
+    }
+    if (!monthlyMap.has(requestedMonth)) {
+      monthlyMap.set(requestedMonth, { month: requestedMonth, revenue: 0, enrollments: 0 });
+    }
+
+    const monthlyBreakdown = Array.from(monthlyMap.values()).sort((a, b) =>
+      b.month.localeCompare(a.month)
+    );
+    const selectedMonthStats = monthlyMap.get(requestedMonth) || {
+      month: requestedMonth,
+      revenue: 0,
+      enrollments: 0,
+    };
 
     const totalRevenue = revenueAgg[0]?.totalRevenue || 0;
     const recentEnrollments = recentEnrollmentsRaw.map((item) =>
@@ -359,10 +438,15 @@ const getStats = async (_req, res, next) => {
       success: true,
       stats: {
         totalRevenue,
+        monthlyRevenue: selectedMonthStats.revenue,
+        monthlyEnrollments: selectedMonthStats.enrollments,
+        selectedMonth: requestedMonth,
+        currentMonth,
         totalEnrollments,
         totalUsers,
         activeCourses,
       },
+      monthlyBreakdown,
       recentEnrollments,
     });
   } catch (err) {
@@ -524,46 +608,77 @@ const deleteCourse = async (req, res, next) => {
 const getEnrollments = async (req, res, next) => {
   try {
     await ensureDefaultCoursesSeeded();
-    const search = sanitizeSearchTerm(req.query?.search);
+    const searchTokens = buildSearchTokens(req.query?.search);
     const rawType = typeof req.query?.purchaseType === 'string' ? req.query.purchaseType.trim() : '';
 
-    const filter = {};
+    const andConditions = [];
+
     if (rawType && VALID_PURCHASE_TYPES.has(rawType)) {
       if (rawType === 'bundle_9_day') {
-        filter.$or = [
-          { purchaseType: 'bundle_9_day' },
-          { isBundle: true },
-          { 'dayIds.8': { $exists: true } },
+        andConditions.push({
+          $or: [
+            { purchaseType: 'bundle_9_day' },
+            { isBundle: true },
+            { 'dayIds.8': { $exists: true } },
+          ],
+        });
+      } else {
+        andConditions.push({
+          purchaseType: 'single_day',
+          isBundle: { $ne: true },
+          'dayIds.8': { $exists: false },
+        });
+      }
+    }
+
+    const courseTitleMap = await buildCourseTitleMap();
+
+    if (searchTokens.length > 0) {
+      for (const token of searchTokens) {
+        const safeRegex = new RegExp(escapeRegex(token), 'i');
+        const tokenOr = [
+          { fullName: safeRegex },
+          { email: safeRegex },
+          { phone: safeRegex },
+          { couponCode: safeRegex },
+          { courseTitle: safeRegex },
+          { razorpayOrderId: safeRegex },
+          { razorpayPaymentId: safeRegex },
         ];
-      } else {
-        filter.purchaseType = 'single_day';
-        filter.isBundle = { $ne: true };
-        filter['dayIds.8'] = { $exists: false };
+
+        if (/^bundle/i.test(token)) {
+          tokenOr.push({ isBundle: true }, { purchaseType: 'bundle_9_day' });
+        }
+
+        const dayMatch = token.match(/^(?:day[-_]?)?(\d{1,3})$/i);
+        if (dayMatch) {
+          const parsedDay = Number(dayMatch[1]);
+          if (Number.isInteger(parsedDay) && parsedDay >= 1) {
+            tokenOr.push({ dayIds: parsedDay });
+          }
+        }
+
+        for (const [dayNum, title] of courseTitleMap.entries()) {
+          if (safeRegex.test(String(title || ''))) {
+            tokenOr.push({ dayIds: dayNum });
+          }
+        }
+
+        andConditions.push({ $or: tokenOr });
       }
     }
 
-    if (search) {
-      const safeRegex = new RegExp(escapeRegex(search), 'i');
-      const searchOr = [
-        { fullName: safeRegex },
-        { email: safeRegex },
-        { phone: safeRegex },
-        { couponCode: safeRegex },
-        { razorpayOrderId: safeRegex },
-        { razorpayPaymentId: safeRegex },
-      ];
-      if (filter.$or) {
-        filter.$and = [{ $or: filter.$or }, { $or: searchOr }];
-        delete filter.$or;
-      } else {
-        filter.$or = searchOr;
-      }
-    }
+    const filter =
+      andConditions.length === 1
+        ? andConditions[0]
+        : andConditions.length > 1
+          ? { $and: andConditions }
+          : {};
 
-    const [enrollmentsRaw, courseTitleMap] = await Promise.all([
-      Enrollment.find(filter).sort({ createdAt: -1 }).limit(250).lean(),
-      buildCourseTitleMap(),
-    ]);
+    const enrollmentsRaw = await Enrollment.find(filter)
+      .sort({ createdAt: -1 })
+      .limit(250)
+      .lean();
 
     const enrollments = enrollmentsRaw.map((item) =>
       formatEnrollmentItem(item, courseTitleMap)
@@ -583,18 +698,29 @@ const getEnrollments = async (req, res, next) => {
  */
 const getUsers = async (req, res, next) => {
   try {
-    const search = sanitizeSearchTerm(req.query?.search);
+    const searchTokens = buildSearchTokens(req.query?.search);
     const rawRole = typeof req.query?.role === 'string' ? req.query.role.trim() : '';
 
-    const matchStage = {};
+    const andConditions = [];
     if (rawRole && VALID_ROLES.has(rawRole)) {
-      matchStage.role = rawRole;
+      andConditions.push({ role: rawRole });
     }
 
-    if (search) {
-      const safeRegex = new RegExp(escapeRegex(search), 'i');
-      matchStage.$or = [{ name: safeRegex }, { email: safeRegex }];
+    if (searchTokens.length > 0) {
+      for (const token of searchTokens) {
+        const safeRegex = new RegExp(escapeRegex(token), 'i');
+        andConditions.push({
+          $or: [{ name: safeRegex }, { email: safeRegex }, { role: safeRegex }],
+        });
+      }
     }
+
+    const matchStage =
+      andConditions.length === 1
+        ? andConditions[0]
+        : andConditions.length > 1
+          ? { $and: andConditions }
+          : {};
 
     const usersRaw = await User.aggregate([
       { $match: matchStage },
@@ -773,13 +899,124 @@ const updateUserRole = async (req, res, next) => {
   }
 };
 
+/**
+ * GET /api/admin/export
+ * Returns full student or enrollment datasets for CSV download (no 250-row cap)
+ */
+const exportAdminData = async (req, res, next) => {
+  try {
+    const rawType = typeof req.query?.type === 'string' ? req.query.type.trim().toLowerCase() : 'enrollments';
+    if (rawType === 'students') {
+      const usersRaw = await User.aggregate([
+        { $sort: { createdAt: -1 } },
+        {
+          $project: {
+            name: 1,
+            email: 1,
+            avatar: 1,
+            role: 1,
+            isEmailVerified: 1,
+            googleId: 1,
+            purchasedCourses: 1,
+            hasFullBundle: 1,
+            createdAt: 1,
+            hasPassword: {
+              $gt: [{ $strLenCP: { $ifNull: ['$password', ''] } }, 0],
+            },
+          },
+        },
+      ]);
+
+      const students = usersRaw.map(formatAdminUser);
+      return res.status(200).json({
+        success: true,
+        type: 'students',
+        count: students.length,
+        students,
+      });
+    }
+
+    await ensureDefaultCoursesSeeded();
+    const rawMonth = typeof req.query?.month === 'string' ? req.query.month.trim() : '';
+    const selectedMonth = VALID_MONTH_REGEX.test(rawMonth) ? rawMonth : '';
+
+    const matchFilter = { status: { $in: ENROLLMENT_COMPLETED_STATUSES } };
+    if (selectedMonth) {
+      matchFilter.$expr = {
+        $eq: [
+          {
+            $dateToString: {
+              format: '%Y-%m',
+              date: '$createdAt',
+              timezone: STATS_TIMEZONE,
+            },
+          },
+          selectedMonth,
+        ],
+      };
+    }
+
+    const [enrollmentsRaw, courseTitleMap] = await Promise.all([
+      Enrollment.find(matchFilter).sort({ createdAt: -1 }).lean(),
+      buildCourseTitleMap(),
+    ]);
+
+    const enrollments = enrollmentsRaw.map((item) =>
+      formatEnrollmentItem(item, courseTitleMap)
+    );
+
+    return res.status(200).json({
+      success: true,
+      type: 'enrollments',
+      month: selectedMonth || null,
+      count: enrollments.length,
+      enrollments,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * DELETE /api/admin/enrollments/:id
+ */
+const deleteEnrollment = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid enrollment ID.',
+      });
+    }
+
+    const deleted = await Enrollment.findByIdAndDelete(id).lean();
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: 'Enrollment record not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Deleted order for "${deleted.fullName || deleted.email}" successfully.`,
+      deletedId: id,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getStats,
+  exportAdminData,
   getCourses,
   createCourse,
   updateCourse,
   deleteCourse,
   getEnrollments,
+  deleteEnrollment,
   getUsers,
   updateUserAccess,
   updateUserRole,

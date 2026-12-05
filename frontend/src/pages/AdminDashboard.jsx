@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   BookOpen,
+  Calendar,
+  ChevronDown,
+  Download,
   Edit3,
   IndianRupee,
   LayoutDashboard,
@@ -29,6 +32,7 @@ import {
 import {
   CourseFormModal,
   DeleteCourseModal,
+  DeleteEnrollmentModal,
   ManageAccessModal,
 } from '../components/AdminModals';
 import HomepageManager from '../components/HomepageManager';
@@ -38,6 +42,12 @@ import {
   DEFAULT_HOMEPAGE_CONTENT,
   normalizeHomepageContent,
 } from '../data/homepageDefaults';
+import {
+  downloadEnrollmentsCsv,
+  downloadStudentsCsv,
+  formatMonthLabel,
+  getCurrentMonthKey,
+} from '../utils/csvExport';
 
 const SIDEBAR_TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -71,12 +81,24 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
   const [activeTab, setActiveTab] = useState('overview');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  const [stats, setStats] = useState({
-    totalRevenue: 0,
-    totalEnrollments: 0,
-    totalUsers: 0,
-    activeCourses: 9,
+  const [stats, setStats] = useState(() => {
+    const initialMonth = getCurrentMonthKey();
+    return {
+      totalRevenue: 0,
+      monthlyRevenue: 0,
+      monthlyEnrollments: 0,
+      selectedMonth: initialMonth,
+      currentMonth: initialMonth,
+      totalEnrollments: 0,
+      totalUsers: 0,
+      activeCourses: 9,
+    };
   });
+  const [monthlyBreakdown, setMonthlyBreakdown] = useState([]);
+  const [selectedMonth, setSelectedMonth] = useState(() => getCurrentMonthKey());
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportingType, setExportingType] = useState('');
+  const exportMenuRef = useRef(null);
   const [recentEnrollments, setRecentEnrollments] = useState([]);
   const [courses, setCourses] = useState([]);
   const [homepage, setHomepage] = useState(DEFAULT_HOMEPAGE_CONTENT);
@@ -97,6 +119,11 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('');
 
+  const enrollmentsReqRef = useRef({ seq: 0, controller: null });
+  const usersReqRef = useRef({ seq: 0, controller: null });
+  const enrollmentDebounceRef = useRef(null);
+  const userDebounceRef = useRef(null);
+
   const [loadingTab, setLoadingTab] = useState(false);
   const [savingAction, setSavingAction] = useState(false);
   const [error, setError] = useState('');
@@ -104,6 +131,7 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
 
   const [courseModalState, setCourseModalState] = useState(null);
   const [deletingCourse, setDeletingCourse] = useState(null);
+  const [deletingEnrollment, setDeletingEnrollment] = useState(null);
   const [couponModalState, setCouponModalState] = useState(null);
   const [deletingCoupon, setDeletingCoupon] = useState(null);
   const [managingUser, setManagingUser] = useState(null);
@@ -185,6 +213,10 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
 
         loginWithAuthResponse({ token, user: meData.user });
         setStats(statsData.stats);
+        setMonthlyBreakdown(statsData.monthlyBreakdown || []);
+        if (statsData.stats?.selectedMonth) {
+          setSelectedMonth(statsData.stats.selectedMonth);
+        }
         setRecentEnrollments(statsData.recentEnrollments || []);
         setCourses(coursesData.courses || []);
         if (homepageData?.homepage) {
@@ -218,23 +250,134 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
     };
   }, [authLoading, token, navigate, logout, loginWithAuthResponse, adminFetch]);
 
-  const loadOverview = useCallback(async () => {
-    setLoadingTab(true);
+  const loadOverview = useCallback(
+    async (monthKey = selectedMonth) => {
+      setLoadingTab(true);
+      setError('');
+      try {
+        const query = monthKey ? `?month=${encodeURIComponent(monthKey)}` : '';
+        const data = await adminFetch(`/stats${query}`);
+        setStats(data.stats);
+        setMonthlyBreakdown(data.monthlyBreakdown || []);
+        setRecentEnrollments(data.recentEnrollments || []);
+      } catch (err) {
+        if (err.status === 401 || err.status === 403) {
+          navigate('/', { replace: true });
+          return;
+        }
+        setError(formatRequestError(err, 'Failed to load overview metrics.'));
+      } finally {
+        setLoadingTab(false);
+      }
+    },
+    [adminFetch, navigate, selectedMonth]
+  );
+
+  useEffect(() => {
+    if (!exportMenuOpen) return undefined;
+    const handleOutsideClick = (event) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsideClick);
+    return () => document.removeEventListener('pointerdown', handleOutsideClick);
+  }, [exportMenuOpen]);
+
+  const monthOptions = useMemo(() => {
+    const map = new Map();
+    for (const item of monthlyBreakdown) {
+      if (item?.month) {
+        map.set(item.month, item);
+      }
+    }
+    const fallbackMonth = stats.currentMonth || getCurrentMonthKey();
+    if (!map.has(fallbackMonth)) {
+      map.set(fallbackMonth, { month: fallbackMonth, revenue: 0, enrollments: 0 });
+    }
+    if (selectedMonth && !map.has(selectedMonth)) {
+      map.set(selectedMonth, { month: selectedMonth, revenue: 0, enrollments: 0 });
+    }
+    return Array.from(map.values()).sort((a, b) => b.month.localeCompare(a.month));
+  }, [monthlyBreakdown, stats.currentMonth, selectedMonth]);
+
+  const activeMonthStats = useMemo(() => {
+    const match = monthOptions.find((item) => item.month === selectedMonth);
+    if (match) return match;
+    return {
+      month: selectedMonth,
+      revenue: stats.monthlyRevenue || 0,
+      enrollments: stats.monthlyEnrollments || 0,
+    };
+  }, [monthOptions, selectedMonth, stats.monthlyRevenue, stats.monthlyEnrollments]);
+
+  const handleExportCsv = async (exportKind) => {
+    setExportMenuOpen(false);
+    setExportingType(exportKind);
     setError('');
+    setNotice('');
+    const currentKey = stats.currentMonth || getCurrentMonthKey();
+
     try {
-      const data = await adminFetch('/stats');
-      setStats(data.stats);
-      setRecentEnrollments(data.recentEnrollments || []);
+      if (exportKind === 'students') {
+        let studentRows = [];
+        try {
+          const data = await adminFetch('/export?type=students');
+          studentRows = data.students || [];
+        } catch (err) {
+          if (err.status === 401 || err.status === 403) throw err;
+          studentRows = users;
+        }
+        downloadStudentsCsv(studentRows, currentKey);
+        setNotice(
+          `Downloaded ${studentRows.length} student record${studentRows.length === 1 ? '' : 's'} to zinmatt-students-${currentKey}.csv.`
+        );
+        return;
+      }
+
+      const isMonthlyOnly = exportKind === 'monthly-enrollments';
+      const targetMonth = isMonthlyOnly ? selectedMonth : currentKey;
+      const endpoint = isMonthlyOnly
+        ? `/export?type=enrollments&month=${encodeURIComponent(selectedMonth)}`
+        : '/export?type=enrollments';
+
+      let enrollmentRows = [];
+      try {
+        const data = await adminFetch(endpoint);
+        enrollmentRows = data.enrollments || [];
+      } catch (err) {
+        if (err.status === 401 || err.status === 403) throw err;
+        const fallback = enrollments.length > 0 ? enrollments : recentEnrollments;
+        enrollmentRows = isMonthlyOnly
+          ? fallback.filter((row) => {
+              if (!row?.createdAt) return false;
+              const d = new Date(row.createdAt);
+              const istKey = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Kolkata',
+                year: 'numeric',
+                month: '2-digit',
+              })
+                .format(d)
+                .slice(0, 7);
+              return istKey === selectedMonth;
+            })
+          : fallback;
+      }
+
+      downloadEnrollmentsCsv(enrollmentRows, targetMonth);
+      setNotice(
+        `Downloaded ${enrollmentRows.length} enrollment record${enrollmentRows.length === 1 ? '' : 's'} to zinmatt-enrollments-${targetMonth}.csv.`
+      );
     } catch (err) {
       if (err.status === 401 || err.status === 403) {
         navigate('/', { replace: true });
         return;
       }
-      setError(formatRequestError(err, 'Failed to load overview metrics.'));
+      setError(formatRequestError(err, 'Unable to export CSV file.'));
     } finally {
-      setLoadingTab(false);
+      setExportingType('');
     }
-  }, [adminFetch, navigate]);
+  };
 
   const loadCourses = useCallback(async () => {
     setLoadingTab(true);
@@ -253,25 +396,54 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
     }
   }, [adminFetch, navigate]);
 
+  useEffect(() => {
+    const enrollReq = enrollmentsReqRef.current;
+    const usersReq = usersReqRef.current;
+    return () => {
+      if (enrollmentDebounceRef.current) {
+        window.clearTimeout(enrollmentDebounceRef.current);
+      }
+      if (userDebounceRef.current) {
+        window.clearTimeout(userDebounceRef.current);
+      }
+      enrollReq.controller?.abort();
+      usersReq.controller?.abort();
+    };
+  }, []);
+
   const loadEnrollments = useCallback(
     async (searchValue = enrollmentSearch, typeValue = enrollmentTypeFilter) => {
+      enrollmentsReqRef.current.controller?.abort();
+      const controller = new AbortController();
+      const seq = enrollmentsReqRef.current.seq + 1;
+      enrollmentsReqRef.current = { seq, controller };
+
       setLoadingTab(true);
       setError('');
       try {
         const params = new URLSearchParams();
-        if (searchValue.trim()) params.set('search', searchValue.trim());
+        const trimmedSearch = String(searchValue || '').trim();
+        if (trimmedSearch) params.set('search', trimmedSearch);
         if (typeValue) params.set('purchaseType', typeValue);
         const query = params.toString() ? `?${params.toString()}` : '';
-        const data = await adminFetch(`/enrollments${query}`);
+        const data = await adminFetch(`/enrollments${query}`, {
+          signal: controller.signal,
+        });
+        if (seq !== enrollmentsReqRef.current.seq) return;
         setEnrollments(data.enrollments || []);
       } catch (err) {
+        if (err?.name === 'AbortError' || seq !== enrollmentsReqRef.current.seq) {
+          return;
+        }
         if (err.status === 401 || err.status === 403) {
           navigate('/', { replace: true });
           return;
         }
         setError(formatRequestError(err, 'Failed to load enrollments.'));
       } finally {
-        setLoadingTab(false);
+        if (seq === enrollmentsReqRef.current.seq) {
+          setLoadingTab(false);
+        }
       }
     },
     [adminFetch, enrollmentSearch, enrollmentTypeFilter, navigate]
@@ -279,27 +451,89 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
 
   const loadUsers = useCallback(
     async (searchValue = userSearch, roleValue = userRoleFilter) => {
+      usersReqRef.current.controller?.abort();
+      const controller = new AbortController();
+      const seq = usersReqRef.current.seq + 1;
+      usersReqRef.current = { seq, controller };
+
       setLoadingTab(true);
       setError('');
       try {
         const params = new URLSearchParams();
-        if (searchValue.trim()) params.set('search', searchValue.trim());
+        const trimmedSearch = String(searchValue || '').trim();
+        if (trimmedSearch) params.set('search', trimmedSearch);
         if (roleValue) params.set('role', roleValue);
         const query = params.toString() ? `?${params.toString()}` : '';
-        const data = await adminFetch(`/users${query}`);
+        const data = await adminFetch(`/users${query}`, {
+          signal: controller.signal,
+        });
+        if (seq !== usersReqRef.current.seq) return;
         setUsers(data.users || []);
       } catch (err) {
+        if (err?.name === 'AbortError' || seq !== usersReqRef.current.seq) {
+          return;
+        }
         if (err.status === 401 || err.status === 403) {
           navigate('/', { replace: true });
           return;
         }
         setError(formatRequestError(err, 'Failed to load users.'));
       } finally {
-        setLoadingTab(false);
+        if (seq === usersReqRef.current.seq) {
+          setLoadingTab(false);
+        }
       }
     },
     [adminFetch, userSearch, userRoleFilter, navigate]
   );
+
+  const handleEnrollmentSearchChange = (nextValue) => {
+    setEnrollmentSearch(nextValue);
+    if (enrollmentDebounceRef.current) {
+      window.clearTimeout(enrollmentDebounceRef.current);
+      enrollmentDebounceRef.current = null;
+    }
+    if (!nextValue.trim()) {
+      loadEnrollments('', enrollmentTypeFilter);
+      return;
+    }
+    enrollmentDebounceRef.current = window.setTimeout(() => {
+      loadEnrollments(nextValue, enrollmentTypeFilter);
+    }, 250);
+  };
+
+  const handleClearEnrollmentSearch = () => {
+    if (enrollmentDebounceRef.current) {
+      window.clearTimeout(enrollmentDebounceRef.current);
+      enrollmentDebounceRef.current = null;
+    }
+    setEnrollmentSearch('');
+    loadEnrollments('', enrollmentTypeFilter);
+  };
+
+  const handleUserSearchChange = (nextValue) => {
+    setUserSearch(nextValue);
+    if (userDebounceRef.current) {
+      window.clearTimeout(userDebounceRef.current);
+      userDebounceRef.current = null;
+    }
+    if (!nextValue.trim()) {
+      loadUsers('', userRoleFilter);
+      return;
+    }
+    userDebounceRef.current = window.setTimeout(() => {
+      loadUsers(nextValue, userRoleFilter);
+    }, 250);
+  };
+
+  const handleClearUserSearch = () => {
+    if (userDebounceRef.current) {
+      window.clearTimeout(userDebounceRef.current);
+      userDebounceRef.current = null;
+    }
+    setUserSearch('');
+    loadUsers('', userRoleFilter);
+  };
 
   const loadHomepage = useCallback(async () => {
     setLoadingTab(true);
@@ -397,6 +631,33 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
       await loadCoupons();
     } catch (err) {
       setError(formatRequestError(err, 'Unable to delete coupon.'));
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  const handleDeleteEnrollment = async (enrollment) => {
+    if (!enrollment?.id) return;
+    setSavingAction(true);
+    setError('');
+    setNotice('');
+    try {
+      const data = await adminFetch(`/enrollments/${enrollment.id}`, {
+        method: 'DELETE',
+      });
+      setEnrollments((prev) => prev.filter((item) => item.id !== enrollment.id));
+      setRecentEnrollments((prev) => prev.filter((item) => item.id !== enrollment.id));
+      setDeletingEnrollment(null);
+      setNotice(
+        data.message || `Deleted order for "${enrollment.fullName}" successfully.`
+      );
+      loadOverview();
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        navigate('/', { replace: true });
+        return;
+      }
+      setError(formatRequestError(err, 'Unable to delete enrollment record.'));
     } finally {
       setSavingAction(false);
     }
@@ -728,6 +989,51 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {activeTab === 'overview' && (
+              <div ref={exportMenuRef} className="relative">
+                <button
+                  type="button"
+                  disabled={Boolean(exportingType)}
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  aria-expanded={exportMenuOpen}
+                  className="inline-flex items-center gap-1.5 font-body text-xs sm:text-sm font-bold bg-[#242424] hover:bg-[#ff6100] text-[#ffffff] px-3.5 py-2 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>{exportingType ? 'Exporting...' : 'Export CSV'}</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                </button>
+
+                {exportMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-60 bg-[#ffffff] border border-[#e5e5e5] rounded-xl shadow-xl py-1.5 z-40 font-body">
+                    <button
+                      type="button"
+                      onClick={() => handleExportCsv('students')}
+                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#000000] hover:bg-[#f8f8f8] hover:text-[#ff6100] flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span>Students Data (.csv)</span>
+                      <Users className="w-3.5 h-3.5 text-[#525252] shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportCsv('enrollments')}
+                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#000000] hover:bg-[#f8f8f8] hover:text-[#ff6100] flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span>All Enrollments (.csv)</span>
+                      <Receipt className="w-3.5 h-3.5 text-[#525252] shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleExportCsv('monthly-enrollments')}
+                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#000000] hover:bg-[#f8f8f8] hover:text-[#ff6100] flex items-center justify-between gap-2 border-t border-[#e5e5e5] cursor-pointer"
+                    >
+                      <span>{formatMonthLabel(selectedMonth)} Orders (.csv)</span>
+                      <Calendar className="w-3.5 h-3.5 text-[#ff6100] shrink-0" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeTab === 'courses' && (
               <button
                 type="button"
@@ -758,8 +1064,19 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                 else if (activeTab === 'courses') loadCourses();
                 else if (activeTab === 'homepage') loadHomepage();
                 else if (activeTab === 'coupons') loadCoupons();
-                else if (activeTab === 'enrollments') loadEnrollments();
-                else if (activeTab === 'users') loadUsers();
+                else if (activeTab === 'enrollments') {
+                  if (enrollmentDebounceRef.current) {
+                    window.clearTimeout(enrollmentDebounceRef.current);
+                    enrollmentDebounceRef.current = null;
+                  }
+                  loadEnrollments(enrollmentSearch, enrollmentTypeFilter);
+                } else if (activeTab === 'users') {
+                  if (userDebounceRef.current) {
+                    window.clearTimeout(userDebounceRef.current);
+                    userDebounceRef.current = null;
+                  }
+                  loadUsers(userSearch, userRoleFilter);
+                }
               }}
               className="inline-flex items-center gap-2 font-body text-xs sm:text-sm font-semibold border border-[#e5e5e5] bg-[#ffffff] hover:border-[#ff6100] hover:text-[#ff6100] text-[#000000] px-3.5 py-2 rounded-lg transition-colors cursor-pointer"
             >
@@ -802,7 +1119,7 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
           {/* OVERVIEW TAB */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                 <div className="bg-[#ffffff] border border-[#e5e5e5] rounded-2xl p-5">
                   <div className="flex items-center justify-between mb-3">
                     <span className="font-body text-xs font-semibold uppercase tracking-wider text-[#525252]">
@@ -815,6 +1132,39 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                   <h2 className="font-heading font-bold text-2xl sm:text-3xl text-[#000000]">
                     {formatCurrency(stats.totalRevenue)}
                   </h2>
+                </div>
+
+                <div className="bg-[#ffffff] border border-[#ff6100]/40 rounded-2xl p-5">
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span className="font-body text-xs font-semibold uppercase tracking-wider text-[#525252]">
+                      Monthly Revenue
+                    </span>
+                    <span className="w-8 h-8 rounded-lg bg-[#242424] text-[#ff6100] flex items-center justify-center shrink-0">
+                      <Calendar className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <h2 className="font-heading font-bold text-2xl sm:text-3xl text-[#000000]">
+                    {formatCurrency(activeMonthStats.revenue)}
+                  </h2>
+                  <div className="mt-2.5 flex items-center justify-between gap-2">
+                    <span className="font-body text-[11px] font-medium text-[#525252] truncate">
+                      {selectedMonth === (stats.currentMonth || getCurrentMonthKey())
+                        ? `This Month • ${activeMonthStats.enrollments} ${activeMonthStats.enrollments === 1 ? 'order' : 'orders'}`
+                        : `${activeMonthStats.enrollments} ${activeMonthStats.enrollments === 1 ? 'order' : 'orders'}`}
+                    </span>
+                    <select
+                      aria-label="Select revenue month"
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(e.target.value)}
+                      className="font-body text-[11px] font-semibold bg-[#f8f8f8] border border-[#e5e5e5] rounded-md px-2 py-1 text-[#000000] focus:outline-none focus:border-[#ff6100] cursor-pointer"
+                    >
+                      {monthOptions.map((item) => (
+                        <option key={item.month} value={item.month}>
+                          {formatMonthLabel(item.month)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div className="bg-[#ffffff] border border-[#e5e5e5] rounded-2xl p-5">
@@ -861,17 +1211,37 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
               </div>
 
               <section className="bg-[#ffffff] border border-[#e5e5e5] rounded-2xl overflow-hidden">
-                <div className="px-6 py-4 border-b border-[#e5e5e5] flex items-center justify-between">
+                <div className="px-6 py-4 border-b border-[#e5e5e5] flex flex-wrap items-center justify-between gap-3">
                   <h2 className="font-heading font-bold text-lg text-[#000000]">
                     Recent Enrollments
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => switchTab('enrollments')}
-                    className="font-body text-xs font-semibold text-[#ff6100] hover:text-[#000000] cursor-pointer"
-                  >
-                    View all orders →
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={Boolean(exportingType)}
+                      onClick={() => handleExportCsv('students')}
+                      className="inline-flex items-center gap-1.5 font-body text-xs font-semibold border border-[#e5e5e5] bg-[#f8f8f8] hover:border-[#ff6100] hover:text-[#ff6100] text-[#000000] px-3 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Students CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(exportingType)}
+                      onClick={() => handleExportCsv('enrollments')}
+                      className="inline-flex items-center gap-1.5 font-body text-xs font-semibold border border-[#e5e5e5] bg-[#f8f8f8] hover:border-[#ff6100] hover:text-[#ff6100] text-[#000000] px-3 py-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Enrollments CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchTab('enrollments')}
+                      className="font-body text-xs font-semibold text-[#ff6100] hover:text-[#000000] ml-1 cursor-pointer"
+                    >
+                      View all orders →
+                    </button>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -1092,6 +1462,10 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (enrollmentDebounceRef.current) {
+                      window.clearTimeout(enrollmentDebounceRef.current);
+                      enrollmentDebounceRef.current = null;
+                    }
                     loadEnrollments(enrollmentSearch, enrollmentTypeFilter);
                   }}
                   className="flex flex-wrap items-center gap-2"
@@ -1101,15 +1475,30 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                     <input
                       type="text"
                       value={enrollmentSearch}
-                      onChange={(e) => setEnrollmentSearch(e.target.value)}
+                      onChange={(e) => handleEnrollmentSearchChange(e.target.value)}
                       placeholder="Search orders..."
-                      className="font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg pl-9 pr-3 py-2 text-[#000000] focus:outline-none focus:border-[#ff6100]"
+                      aria-label="Search orders"
+                      className="font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg pl-9 pr-8 py-2 text-[#000000] focus:outline-none focus:border-[#ff6100]"
                     />
+                    {enrollmentSearch && (
+                      <button
+                        type="button"
+                        onClick={handleClearEnrollmentSearch}
+                        aria-label="Clear order search"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#525252] hover:text-[#000000] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <select
                     value={enrollmentTypeFilter}
                     onChange={(e) => {
                       const next = e.target.value;
+                      if (enrollmentDebounceRef.current) {
+                        window.clearTimeout(enrollmentDebounceRef.current);
+                        enrollmentDebounceRef.current = null;
+                      }
                       setEnrollmentTypeFilter(next);
                       loadEnrollments(enrollmentSearch, next);
                     }}
@@ -1138,13 +1527,31 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                       <th className="py-3 px-5">Order &amp; Payment IDs</th>
                       <th className="py-3 px-5">Status</th>
                       <th className="py-3 px-5">Date</th>
+                      <th className="py-3 px-5 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#e5e5e5] font-body text-sm">
                     {enrollments.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-8 px-5 text-center text-[#525252]">
-                          No matching paid enrollments found.
+                        <td colSpan={7} className="py-8 px-5 text-center text-[#525252]">
+                          <span>No matching paid enrollments found.</span>
+                          {(enrollmentSearch.trim() || enrollmentTypeFilter) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (enrollmentDebounceRef.current) {
+                                  window.clearTimeout(enrollmentDebounceRef.current);
+                                  enrollmentDebounceRef.current = null;
+                                }
+                                setEnrollmentSearch('');
+                                setEnrollmentTypeFilter('');
+                                loadEnrollments('', '');
+                              }}
+                              className="ml-2 font-semibold text-[#ff6100] hover:underline cursor-pointer"
+                            >
+                              Reset filters
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ) : (
@@ -1190,6 +1597,17 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                           <td className="py-3.5 px-5 text-xs text-[#525252] whitespace-nowrap">
                             {formatDate(item.createdAt)}
                           </td>
+                          <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setDeletingEnrollment(item)}
+                              aria-label={`Delete order for ${item.fullName}`}
+                              title="Delete order"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#e5e5e5] text-[#525252] hover:border-[#ff6100] hover:text-[#ff6100] transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
                         </tr>
                       ))
                     )}
@@ -1215,6 +1633,10 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (userDebounceRef.current) {
+                      window.clearTimeout(userDebounceRef.current);
+                      userDebounceRef.current = null;
+                    }
                     loadUsers(userSearch, userRoleFilter);
                   }}
                   className="flex flex-wrap items-center gap-2"
@@ -1224,15 +1646,30 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                     <input
                       type="text"
                       value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
+                      onChange={(e) => handleUserSearchChange(e.target.value)}
                       placeholder="Search users..."
-                      className="font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg pl-9 pr-3 py-2 text-[#000000] focus:outline-none focus:border-[#ff6100]"
+                      aria-label="Search users"
+                      className="font-body text-xs sm:text-sm bg-[#f8f8f8] border border-[#e5e5e5] rounded-lg pl-9 pr-8 py-2 text-[#000000] focus:outline-none focus:border-[#ff6100]"
                     />
+                    {userSearch && (
+                      <button
+                        type="button"
+                        onClick={handleClearUserSearch}
+                        aria-label="Clear user search"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#525252] hover:text-[#000000] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <select
                     value={userRoleFilter}
                     onChange={(e) => {
                       const next = e.target.value;
+                      if (userDebounceRef.current) {
+                        window.clearTimeout(userDebounceRef.current);
+                        userDebounceRef.current = null;
+                      }
                       setUserRoleFilter(next);
                       loadUsers(userSearch, next);
                     }}
@@ -1266,7 +1703,24 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
                     {users.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-8 px-5 text-center text-[#525252]">
-                          No matching users found.
+                          <span>No matching users found.</span>
+                          {(userSearch.trim() || userRoleFilter) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (userDebounceRef.current) {
+                                  window.clearTimeout(userDebounceRef.current);
+                                  userDebounceRef.current = null;
+                                }
+                                setUserSearch('');
+                                setUserRoleFilter('');
+                                loadUsers('', '');
+                              }}
+                              className="ml-2 font-semibold text-[#ff6100] hover:underline cursor-pointer"
+                            >
+                              Reset filters
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ) : (
@@ -1350,6 +1804,15 @@ export default function AdminDashboard({ onCoursesUpdated, onHomepageUpdated }) 
           course={deletingCourse}
           onClose={() => setDeletingCourse(null)}
           onConfirm={handleDeleteCourse}
+          deleting={savingAction}
+        />
+      )}
+
+      {deletingEnrollment && (
+        <DeleteEnrollmentModal
+          enrollment={deletingEnrollment}
+          onClose={() => setDeletingEnrollment(null)}
+          onConfirm={handleDeleteEnrollment}
           deleting={savingAction}
         />
       )}
