@@ -172,7 +172,7 @@ const calculateCouponDiscount = (coupon, baseAmount) => {
  */
 const validateCouponForPurchase = (
   couponDoc,
-  { purchaseType = 'bundle_9_day', isBundle = false, baseAmount = 999, now = new Date() } = {}
+  { purchaseType = 'bundle_9_day', isBundle = false, baseAmount = 4999, now = new Date() } = {}
 ) => {
   if (!couponDoc) {
     return { valid: false, message: 'Invalid coupon code' };

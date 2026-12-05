@@ -204,7 +204,7 @@ export function ProgramShowcaseSection({
             </h2>
             <p className="font-body text-sm sm:text-base text-[#525252] mt-2 leading-relaxed">
               Select any Day card in the showcase to inspect its mentor, 5 core topics, and ₹199
-              session or ₹999 full bundle.
+              session or ₹{fullProgramDetails.price} full bundle.
             </p>
           </div>
         )}
@@ -326,9 +326,6 @@ export function ProgramShowcaseSection({
                 <strong className="text-[#ff6100] text-lg font-extrabold">
                   ₹{fullProgramDetails.price}
                 </strong>
-                <span className="text-xs text-[#525252] line-through">
-                  ₹{fullProgramDetails.originalValue.toLocaleString('en-IN')}
-                </span>
               </div>
             </div>
           </div>

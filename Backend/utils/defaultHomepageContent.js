@@ -23,14 +23,14 @@ const DEFAULT_HOMEPAGE_CONTENT = {
     description:
       "Stop spending months on theory-heavy lectures. Across Zinmatt's structured 9-Day Business & Career Program, industry practitioners walk you step-by-step through digital product selling, e-commerce, Amazon & Flipkart marketplaces, creator monetization, practical AI workflows, client freelancing, and online coaching.",
     secondaryDescription:
-      'Built for students, graduates, creators, and aspiring founders across India—learn at your pace by joining individual mentor sessions day-by-day at ₹199, or unlock all 9 days together inside the complete program bundle for just ₹999.',
+      'Built for students, graduates, creators, and aspiring founders across India—learn at your pace by joining individual mentor sessions day-by-day at ₹199, or unlock all 9 days together inside the complete program bundle for just ₹4999.',
     highlights: [
       { label: '9 Practical Days', value: '₹199 Per Day Access' },
-      { label: 'Best Value Pass', value: 'Complete 9-Day Bundle @ ₹999' },
+      { label: 'Best Value Pass', value: 'Complete 9-Day Bundle @ ₹4999' },
       { label: 'Execution First', value: 'Hands-On Mentors & Modules' },
     ],
     primaryCtaText: 'Explore 9-Day Program',
-    bundleCtaText: 'Buy Full Bundle • ₹999',
+    bundleCtaText: 'Buy Full Bundle • ₹4999',
   },
   whyStudy: {
     heading: 'Why Study Digital Marketing?',
@@ -76,7 +76,7 @@ const DEFAULT_HOMEPAGE_CONTENT = {
         question:
           'How can I enroll in an individual day or the complete 9-Day Business & Career Program?',
         answer:
-          'You can join any individual day session (Day 1 to Day 9) at ₹199 per day or unlock the full 9-Day Business & Career Program bundle at ₹999 directly from the program section, select your option, and complete enrollment seamlessly.',
+          'You can join any individual day session (Day 1 to Day 9) at ₹199 per day or unlock the full 9-Day Business & Career Program bundle at ₹4999 directly from the program section, select your option, and complete enrollment seamlessly.',
       },
       {
         id: 'faq-mentors',
@@ -99,9 +99,9 @@ const DEFAULT_HOMEPAGE_CONTENT = {
       {
         id: 'faq-upgrade',
         question:
-          'Can I start with a single day at ₹199 and upgrade to the full ₹999 bundle?',
+          'Can I start with a single day at ₹199 and upgrade to the full ₹4999 bundle?',
         answer:
-          'Yes. Learners can start with a specific day at ₹199 to explore a topic or choose the complete 9-day bundle at ₹999 to get structured access across all nine days of the program.',
+          'Yes. Learners can start with a specific day at ₹199 to explore a topic or choose the complete 9-day bundle at ₹4999 to get structured access across all nine days of the program.',
       },
       {
         id: 'faq-counseling',

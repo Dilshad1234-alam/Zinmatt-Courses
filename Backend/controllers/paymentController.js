@@ -31,7 +31,7 @@ const DAY_TITLES = {
 };
 
 const SINGLE_DAY_PRICE_INR = 199;
-const BUNDLE_9_DAY_PRICE_INR = 999;
+const BUNDLE_9_DAY_PRICE_INR = 4999;
 const BUNDLE_COURSE_TITLE = 'Bundle Courses All';
 const ALL_DAY_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const PAID_OR_UNLOCKED_STATUSES = ['paid', 'free_coupon'];

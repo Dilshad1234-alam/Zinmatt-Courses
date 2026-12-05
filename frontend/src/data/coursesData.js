@@ -184,9 +184,7 @@ export const programDays = [
 export const fullProgramDetails = {
   id: 'zinmatt-9-day-program',
   title: 'Zinmatt 9-Day Business & Career Program Bundle',
-  price: 999,
-  originalValue: 1791,
-  savingsText: 'You Save ₹792',
+  price: 4999,
 };
 
 export const whyStudyCards = [

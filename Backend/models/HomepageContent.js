@@ -136,7 +136,7 @@ const homepageContentSchema = new mongoose.Schema(
         type: String,
         trim: true,
         default:
-          'Built for students, graduates, creators, and aspiring founders across India—learn at your pace by joining individual mentor sessions day-by-day at ₹199, or unlock all 9 days together inside the complete program bundle for just ₹999.',
+          'Built for students, graduates, creators, and aspiring founders across India—learn at your pace by joining individual mentor sessions day-by-day at ₹199, or unlock all 9 days together inside the complete program bundle for just ₹4999.',
         maxlength: 1000,
       },
       highlights: {
@@ -152,7 +152,7 @@ const homepageContentSchema = new mongoose.Schema(
       bundleCtaText: {
         type: String,
         trim: true,
-        default: 'Buy Full Bundle • ₹999',
+        default: 'Buy Full Bundle • ₹4999',
         maxlength: 60,
       },
     },
